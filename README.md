@@ -90,8 +90,9 @@ westbound-specific rules came out of this comparison:
 - **Never sleep through a flight that lands in the evening.** Sleeping a
   daytime westbound leg gets you to the hotel rested at 19:05 and awake
   at 03:00. The app now only sleeps a flight when it delivers you into
-  the destination's morning; otherwise it prescribes a single nap placed
-  over the body's night and well clear of landing, then "stay awake".
+  the destination's morning; otherwise it prescribes a single in-flight
+  sleep block placed over the body's night and well clear of landing,
+  then "stay awake".
 - **The landing night does the work.** You have been awake through a day
   stretched by the whole time difference, so sleep pressure carries you
   to local bedtime and that one night closes most of a westward shift.

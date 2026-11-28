@@ -207,7 +207,7 @@ textarea{
     <!-- ============ TRIP ============ -->
     <section class="pane" id="pane-trip">
       <div class="card">
-        <h2>Circadian Shift</h2>
+        <h2>Jet Lag Planner</h2>
         <p class="sub">Academics often travel across time zones to give a
           talk or participate in a workshop, and we rarely have the luxury
           of arriving several days early to adjust. I built this planner to
@@ -239,9 +239,11 @@ textarea{
             needs earlier timing, and can cost you sleep quality that
             night.</li>
         </ol>
-        <p class="sub" style="margin:0">Note that everything you enter
-          here, and your plan, stays in your browser. Nothing is sent
-          anywhere.</p>
+        <p class="sub">Note that everything you enter here, and your plan,
+          stays in your browser. Nothing is sent anywhere.</p>
+        <p class="sub" style="margin:0"><a href="https://perreaultc.github.io/">Charles
+          Perreault</a>. If you see a bug or some weird behavior, please let
+          me know (cperreau@asu.edu).</p>
       </div>
 
       <div class="card">
@@ -655,13 +657,15 @@ function buildPlan(c){
       const t2a=lightFrom+4*HOUR, t2b=Math.min(lightFrom+10*HOUR,nextBed-2*HOUR);
       if(t2b>t2a+30*MIN) add({k:"light2",start:t2a,end:t2b,cbt,shift,i,
         h:"Stay in the light",
-        d:"Keep the day bright.",note:null});
+        d:"Keep the day bright.",
+        note: overlapsFlight(t2a,t2b)?"On board: shade up, screen bright.":null});
     }else{
       const nCbt=nx?nx.cbt:cbt+DAY;
       const t2a=nextBed-9.5*HOUR, t2b=nextBed-5.5*HOUR;
       if(t2b>t2a+30*MIN) add({k:"light2",start:t2a,end:t2b,cbt:nCbt,shift,i,
         h:"Stay in the light",
-        d:"Keep the afternoon bright.",note:null});
+        d:"Keep the afternoon bright.",
+        note: overlapsFlight(t2a,t2b)?"On board: shade up, screens bright.":null});
       add({k:"light",start:nextBed-5.5*HOUR,end:nextBed-1.5*HOUR,cbt:nCbt,shift,i,
         h:"Bright light",
         d:"Bright light, stopping 90 min before bed.",
@@ -698,11 +702,6 @@ function buildPlan(c){
         d:"10 h before your clock's low point.",
         note:null});
     }
-    if(c.mel&&dir==="delay"&&i===0){
-      add({k:"mel",start:wake,end:wake+15*MIN,cbt,shift,i,point:true,
-        h:"Melatonin: skip it",
-        d:"Not used flying west.",note:null});
-    }
 
     /* Caffeine. Calibrated tighter than the usual 8-hours-before-bed rule:
        roughly the first four waking hours only \u2014 caffeine blunts the
@@ -724,20 +723,25 @@ function buildPlan(c){
   }
 
   if(flightIdx<0&&bigLeg&&bigLeg.arrTs-bigLeg.depTs>=8*HOUR){
+    /* 4.5 h, not 2.5: calibration.md's own raw reading for this westbound
+       in-flight rest block is "NAP 20:00-00:30 -- over the body's night,
+       mid-flight", a 4.5 h window \u2014 the 2.5 h this used to cap at had
+       drifted from the very calibration it was supposed to match. */
     const dur=bigLeg.arrTs-bigLeg.depTs;
     const nStart=bigLeg.depTs+0.42*dur;
-    const nEnd=Math.min(nStart+2.5*HOUR,bigLeg.arrTs-3*HOUR);
+    const nEnd=Math.min(nStart+4.5*HOUR,bigLeg.arrTs-3*HOUR);
     if(nEnd>nStart+HOUR) ev.push({k:"nap",start:nStart,end:nEnd,point:false,
-      h:"Nap, then stay awake",
-      d:"One nap, over your body's night. Set an alarm.",
+      h:"In-flight sleep, then stay awake",
+      d:"One sleep block, over your body's night. Set an alarm.",
       note:"Awake after this \u2014 shade up, walk the aisle."});
   }
 
   for(const l of legs){
+    const sleptThrough=l===bigLeg&&flightIdx>=0;
     ev.push({k:"flight",start:l.depTs,end:l.arrTs,
       h:l.from+" \u2192 "+l.to,
       d:hm(l.arrTs-l.depTs)+". Switch your watch to "+shortPlace(l.toTz)+" time now."+
-        (dir==="delay"&&flightIdx<0?" Stay awake \u2014 you land in the evening.":""),
+        (sleptThrough?" You'll sleep through most of this.":" Stay awake through this leg."),
       note:null,leg:l});
   }
   ev.sort((a,b)=>a.start-b.start||((a.point?1:0)-(b.point?1:0)));
@@ -881,10 +885,14 @@ function renderPlan(){
       const t=e.point?fmtTime(e.tz,e.start)
              :fmtTime(e.tz,e.start)+z(e.tz,e.start)+
               "<small>"+fmtTime(e.endTz,e.end)+z(e.endTz,e.end)+"</small>";
-      /* e.d still feeds the calendar export (buildIcs) \u2014 dropped only from
-         this on-screen row, which reads fine off the heading and times alone. */
+      /* e.d still feeds the calendar export (buildIcs) \u2014 dropped from this
+         on-screen row for every other kind, which reads fine off the heading
+         and times alone. The flight is the one exception: "PHX -> NRT" plus
+         a time range doesn't say whether to sleep through it or stay awake,
+         and that's the single most-needed instruction on the page. */
       d.innerHTML='<div class="t">'+t+'</div><div class="rail"></div><div class="b">'+
         '<div class="h">'+e.h+'</div>'+
+        (e.k==="flight"?'<div class="note">'+e.d+"</div>":"")+
         (e.note?'<div class="note">'+e.note+"</div>":"")+"</div>";
       g.appendChild(d);
     }
@@ -1058,12 +1066,12 @@ async function renderPlanImage(){
   const gx=f=>PADX+LABW+f*HOURW;
 
   /* Only list a kind that this particular plan actually draws \u2014 e.g. no
-     "In-flight nap" swatch on a trip with no nap, no "Melatonin" swatch
-     flying west. */
+     "In-flight sleep" swatch on a trip with no in-flight sleep block, no
+     "Melatonin" swatch flying west. */
   const usedKinds=new Set();
   rows.forEach(r=>{ r.bars.forEach(b=>usedKinds.add(b.kind)); r.points.forEach(p=>usedKinds.add(p.kind)); });
   const legendItems=[["Bright light","light"],["Stay in the light","light2"],
-    ["Block light","dark"],["Sleep","sleep"],["In-flight nap","nap"],
+    ["Block light","dark"],["Sleep","sleep"],["In-flight sleep","nap"],
     ["Melatonin","mel"],["Flight","flight"]].filter(([,kind])=>usedKinds.has(kind));
 
   /* One pass lays out every element \u2014 each op gets the y it will draw at

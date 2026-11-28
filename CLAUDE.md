@@ -104,7 +104,9 @@ delays instead.
 - **Sleep the flight, but only if it lands you in the morning.** A long leg
   arriving 03:00–12:00 local is slept end to end (take-off + 20 min to landing
   − 2 h) and yields most of the shift. A westbound leg landing in the evening
-  must NOT be slept; it gets one nap over the body's night instead.
+  must NOT be slept; it gets one in-flight sleep block over the body's
+  night instead (labelled that, not "nap" — at up to 4.5 h it's long
+  enough that "nap" undersold it).
 - **Westbound is not a mirror of eastbound.** The landing night aims straight
   at the destination's own bedtime; sleep pressure from a stretched travel day
   carries it. Evening light stops 90 min before bed (later light delays sleep
@@ -201,13 +203,36 @@ them; several were arrived at by reversing an earlier choice.
   draws its own legend directly into the image (see "Solid color bars,
   not ASCII" below), so a second, separate legend for the same colors
   was explaining something already explained.
-- **Times and a heading, not a paragraph, per event.** The day-by-day list
-  used to carry a description under every event heading ("Get outside.
-  Indoors, a 10,000 lux box."). Dropped from the on-screen row — the
-  heading plus start/end times already say what to do — but `e.d` is
-  untouched in the data model and still is the `.ics` alarm body
-  (`buildIcs`); the calendar notification is the one place that text still
-  earns its keep, read at a glance with no page open at all.
+- **Times and a heading, not a paragraph, per event — except the flight.**
+  The day-by-day list used to carry a description under every event
+  heading ("Get outside. Indoors, a 10,000 lux box."). Dropped from the
+  on-screen row for everything except `k==="flight"` — the heading plus
+  start/end times already say what to do for a light or sleep window, but
+  "PHX -> NRT" plus a time range doesn't say whether to sleep through it
+  or stay awake, which is the single most-needed instruction on the page.
+  Confirmed by real user confusion, not a guess: a 14h50m westbound leg
+  read as an unexplained gap in the schedule until the flight event's own
+  `e.d` (duration, timezone-switch reminder, stay-awake-or-you'll-sleep-
+  through-most-of-this) was surfaced on screen for that one kind. `e.d` is
+  still untouched in the data model for every kind and still the `.ics`
+  alarm body (`buildIcs`).
+- **Every event that can cross a flight checks, and says so.** "Bright
+  light" and "Block light" both call `overlapsFlight(start,end)` and add
+  an "On board: ..." note when it's true; "Stay in the light" (`k:"light2"`,
+  both directions) used to hardcode `note:null` instead, so the one event
+  most likely to straddle boarding-to-after-landing on a long-haul leg was
+  also the one that silently didn't say so. Same check now, matching its
+  sibling events.
+- **No "don't do this" events.** A `k:"mel"` point used to fire once on
+  the first westbound night, headed "Melatonin: skip it." It was removed
+  after direct feedback that an "action" telling you not to act reads as
+  confusing, not informative — the absence of any melatonin entry on a
+  westbound trip already says "nothing to do here" on its own, same as
+  every other day that doesn't get a caffeine or nap event. Bonus fix:
+  this event's heading started with "Melatonin," so it was quietly
+  tripping `planRows`' mel-point detection (`e.h.indexOf("Melatonin")`)
+  and making the picture's legend show a "Melatonin" swatch on westbound
+  trips that never actually dose any.
 - **No settings that do not earn their place.** A standard/aggressive toggle,
   melatonin dose and timing dropdowns, a prep-days slider, an "earliest
   you'll wake" livability floor, and (most recently) an explicit home-time-zone
@@ -252,10 +277,11 @@ them; several were arrived at by reversing an earlier choice.
   else called it.
 - **The legend only lists what's actually drawn.** `legendItems` used to be
   a fixed list regardless of the plan; a westbound trip with no melatonin,
-  or an eastbound one with no nap, still got a swatch for it. It's now
-  filtered against a `usedKinds` set built from that plan's own `bars` and
-  `points`, so "In-flight nap" only appears on the westbound trips that
-  actually get one, and "Melatonin" only on the eastbound ones that do.
+  or an eastbound one with no in-flight sleep block, still got a swatch
+  for it. It's now filtered against a `usedKinds` set built from that
+  plan's own `bars` and `points`, so "In-flight sleep" only appears on the
+  westbound trips that actually get one, and "Melatonin" only on the
+  eastbound ones that do.
 - **Plan has two named sections, not an implicit split.** "Overview" (the
   `imgCard`) and "Full breakdown" (`planList`) are real `<h2>`s now,
   matching Strategy and Calendar export instead of the picture and the
