@@ -327,6 +327,90 @@ them; several were arrived at by reversing an earlier choice.
   the original mid-gray nearly disappeared as a thin stripe against both
   the white page and the lighter bar colors; confirmed hard to see on
   direct feedback, not just a guess.
+- **A flight (or anything else) that crosses the home/dest zone switch
+  got drawn twice, once per row, not split once.** Two adjacent rows in
+  different zones each compute their own midnight-to-midnight window via
+  `dayBounds` independently, and those windows can genuinely overlap in
+  absolute time — a Phoenix calendar day and the Tokyo calendar day that
+  starts partway through it (in UTC) can share many hours, since the two
+  zones' midnights don't line up. Any event spanning that shared stretch
+  (a long connecting flight, confirmed on a real PHX-LAX-HND itinerary)
+  got drawn in full on *both* rows instead of being clipped once at a
+  shared boundary. Fixed at the real seam: `plan.switchTs` is the exact
+  instant every event's own `zoneAt()` already switches home/dest on, so
+  wherever two adjacent rows' `tz` differ, the earlier row's `b` and the
+  later row's `a` both snap to `switchTs` instead of their independently-
+  computed midnights. Same-zone row boundaries (every other transition)
+  were never the problem and are untouched. This broke the row's own date
+  label in turn: it reads `r.a+12*HOUR` assuming `a` is always a clean
+  midnight, which stopped holding the moment `a` could be an afternoon
+  `switchTs` instead — adding 12h to an already-afternoon start overshot
+  into the next calendar day, surfacing as two consecutive rows both
+  labelled e.g. "Sun 6". Fixed by keeping `labelA` as the original,
+  unclamped midnight specifically for the label computation, separate
+  from the `a`/`b` the bar-clipping logic actually uses.
+- **A continuation arrow at a row edge when a flight bar is still
+  mid-flight there.** `planRows` tags a flight bar's `contL`/`contR` when
+  its real start/end fell outside the row (clipped, i.e. still going),
+  and `renderPlanImage` draws a small triangle past that edge instead of
+  a flat cut end — a flat edge at the right side of a row reads as
+  "stopped here," and a flight stopping at every page's midnight isn't
+  what's happening. Only drawn for `flight`; every other bar kind already
+  reads fine wrapping past midnight the way an overnight sleep block
+  intuitively does, and arrows on all of them would be noise, not signal.
+- **A chart color per kind that's actually easy to tell apart, picked by
+  hue, not just by looking different in isolation.** The old set (Light
+  `#a8690c`, Block light `#4a3f8f`, Sleep `#1f5a80`) put Block light and
+  Sleep only 45° apart in hue, both fairly desaturated and dark —
+  confirmed read as "both just blue-ish" on direct feedback, not a
+  guess. Chosen for hue separation first: Light (amber, ~37°), Block
+  light (violet, ~271°, also more saturated so it doesn't fall back
+  toward blue), Sleep (blue, ~201°), Melatonin (rose, ~337°), Flight
+  (neutral gray). A second pass darkened every one of these for contrast
+  against the white page, again on direct feedback rather than a guess:
+  Light `#8a5c0f`, Block light `#5c2b94`, Sleep `#0f4c73`, Melatonin
+  `#8f2d52`, Flight unchanged at `#3a3a3a` (already dark enough).
+- **That background-contrast pass made the colors harder to tell apart
+  from *each other*, which is a separate axis WCAG actually names
+  (1.4.11, non-text contrast) and the one direct feedback called out next:
+  "contrast between colors, not just between colors and background."
+  The bug: darkening every color to read well against white pulled all
+  five into a narrow relative-luminance band (0.024-0.131 on the 0-1
+  WCAG scale), so contrast *between* them collapsed even though their
+  hues were still 45 deg+ apart -- Block light vs Sleep was computed at
+  1.03:1 and Light vs Melatonin at 1.36:1, both essentially
+  indistinguishable by lightness alone (hue was doing all the work, which
+  fails exactly the viewers -- low vision, some color-vision deficiency,
+  grayscale printing -- this kind of check exists for). Fix: stop
+  optimizing luminance against white as the only target and instead give
+  each color its own deliberately different luminance *tier*, spread
+  across the usable range, on top of the existing hue separation --
+  lightness becomes a second independent channel instead of a side effect
+  of "make it dark enough." Current values, by luminance low to high:
+  Flight `#242424` (L=0.018), Sleep `#104071` (L=0.050), Block light
+  `#7c38c1` (L=0.110), Melatonin `#d04478` (L=0.189), Light `#bc830f`
+  (L=0.270), Light2 `#e7a523` (L=0.440, a lighter tint of Light by
+  design -- see "Get bright light"/"Stay in the light" below). Pairwise
+  contrast is still mathematically capped for 5-6 simultaneously-legible
+  colors on white (demanding literal 3:1 between every pair is impossible
+  past 3-4 colors without exceeding white itself), but the worst pair is
+  now 1.34:1 (down from several pairs near 1.0) and most pairs clear
+  2:1-7:1; Light still clears 3:1 against white (2.98:1) on its own.
+  Adjacent-luminance pairs were also placed at maximally different hues
+  (e.g. Sleep/blue next to Block light/violet, not next to Melatonin/rose)
+  so the hue cue and the luminance cue don't go weak on the same pair at
+  once.
+- **In-flight sleep has no color of its own at all now — it's just
+  Sleep.** It used to be a third, lighter blue (`--c-nap`) paired with
+  Sleep's hue, which seemed like a reasonable "same activity, shorter
+  variant" pairing at the time, same logic as `light`/`light2`. Confirmed
+  wrong on direct feedback: unlike `light`/`light2` (two different
+  instructions, distinguished by text, that happen to share a color in
+  the chart only), in-flight sleep and sleep aren't being asked to share
+  anything they weren't already — they're the same instruction. `--c-nap`
+  is gone; `COLOR.nap` (the list's rail color) and the picture's bar-fill
+  both point straight at `--c-sleep` / `COL.sleep`, and the picture has
+  no separate "In-flight sleep" legend entry to go with it.
 - **"Get bright light" and "Stay in the light" share one color and one
   legend entry in the picture, not two.** They stay two different
   instructions in the day-by-day list, with different text explaining the
@@ -358,6 +442,19 @@ them; several were arrived at by reversing an earlier choice.
   `imgCard`) and "Full breakdown" (`planList`) are real `<h2>`s now,
   matching Strategy and Calendar export instead of the picture and the
   day-by-day list just starting with no heading of their own.
+- **Sleep is grouped under the day you went to bed, even past midnight.**
+  A delay-direction prep night pushes bed *later* each night, so it can
+  cross midnight (e.g. bed at 00:00) while every other event that
+  evening is still correctly dated the day before. Grouping purely by
+  `e.start`'s own calendar date (the general `dayKey` rule) then filed
+  that night's sleep under the *following* day, which reads as "Wednesday
+  night's sleep is missing" — confirmed by a real user looking for it
+  under Wednesday and not finding it, on an itinerary where this actually
+  happened. Fixed by keying `k==="sleep"` events on `e.start-12*HOUR`
+  instead of `e.start` for this one grouping (in `renderPlan` only): a
+  bedtime anywhere from midnight to noon now files under the previous
+  day, while a daytime bedtime (sleeping a flight, a settled consolidation
+  night) is nowhere near that boundary and is unaffected.
 - **Hand-typed dates.** Native `datetime-local` / `time` pickers were removed
   as fiddly. Fields are plain text with forgiving parsers (`parseTime`,
   `parseWhen`) and canonical reformatting on blur.

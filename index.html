@@ -34,14 +34,13 @@
   --rule-soft:#e2e2e2;
   --wash:#f6f6f4;
 
-  --c-light:#a8690c;
-  --c-light2:#c2994a;
-  --c-dark:#4a3f8f;
-  --c-sleep:#1f5a80;
-  --c-nap:#6d94b0;
-  --c-mel:#8f3c60;
+  --c-light:#bc830f;
+  --c-light2:#e7a523;
+  --c-dark:#7c38c1;
+  --c-sleep:#104071;
+  --c-mel:#d04478;
   --c-caf:#3c6640;
-  --c-flight:#3a3a3a;
+  --c-flight:#242424;
   --c-free:#9a9a9a;
 
   --mono:Arial,Helvetica,sans-serif;
@@ -813,7 +812,7 @@ function buildPlan(c){
 /* ============================================================
    4. EVENT COLORS
    ============================================================ */
-const COLOR={sleep:"--c-sleep",nap:"--c-nap",dark:"--c-dark",light:"--c-light",light2:"--c-light2",
+const COLOR={sleep:"--c-sleep",nap:"--c-sleep",dark:"--c-dark",light:"--c-light",light2:"--c-light2",
              mel:"--c-mel",caf:"--c-caf",flight:"--c-flight",done:"--c-light"};
 
 /* ============================================================
@@ -874,7 +873,15 @@ function renderPlan(){
   const now=Date.now();
   const groups=new Map();
   for(const e of plan.ev){
-    const k=dayKey(e.tz,e.start);
+    /* A delay-direction prep night can push bed past midnight (bed moves
+       later, not earlier, each night). Grouping sleep by e.start's own
+       calendar date then files it under the FOLLOWING day \u2014 e.g. a
+       00:00 bedtime reads as Thursday, even though it's Wednesday night's
+       sleep and Wednesday's own section is where a reader looks for it.
+       Shifting the cutoff to noon (- 12*HOUR) fixes that without
+       touching daytime bed times (sleeping a flight, consolidation
+       nights), which never land anywhere near that boundary. */
+    const k=dayKey(e.tz,e.k==="sleep"?e.start-12*HOUR:e.start);
     if(!groups.has(k)) groups.set(k,[]);
     groups.get(k).push(e);
   }
@@ -1029,8 +1036,25 @@ function planRows(){
   }
   const rows=[...groups.values()].map(f=>{
     const [a,b]=dayBounds(f.tz,f.start);
-    return {tz:f.tz,a,b};
+    return {tz:f.tz,a,b,labelA:a};
   });
+  /* Two adjacent rows in different zones each compute their own
+     midnight-to-midnight window independently, and those can overlap in
+     absolute time \u2014 e.g. a Phoenix "day" and the Tokyo "day" that
+     starts partway through it, in UTC, can share many hours. Both rows
+     would then draw the same event (a long flight, say) twice. The real
+     boundary is plan.switchTs, the instant every event's own zoneAt()
+     already switches on, not either row's independently-computed
+     midnight; snap the rows to meet exactly there instead. `labelA`
+     keeps the original midnight for the date label below \u2014 it assumes
+     "+12h always lands mid-day," which stops holding once `a` itself can
+     be an afternoon switchTs instead of midnight. */
+  for(let i=1;i<rows.length;i++){
+    if(rows[i].tz!==rows[i-1].tz){
+      rows[i-1].b=plan.switchTs;
+      rows[i].a=plan.switchTs;
+    }
+  }
   let zone=null;
   return rows.map(r=>{
     const zoneChange=r.tz!==zone; zone=r.tz;
@@ -1046,7 +1070,15 @@ function planRows(){
         if(e.k!==kind||e.point) continue;
         const s0=Math.max(e.start,r.a), s1=Math.min(e.end,r.b);
         if(s1<=s0) continue;
-        bars.push({kind,f0:(s0-r.a)/(r.b-r.a)*24,f1:(s1-r.a)/(r.b-r.a)*24});
+        const bar={kind,f0:(s0-r.a)/(r.b-r.a)*24,f1:(s1-r.a)/(r.b-r.a)*24};
+        /* Flight is the one bar a reader doesn't already expect to wrap
+           past midnight the way an overnight sleep bar does, so mark
+           which edges were actually clipped (continues onto the next
+           row, or in from the previous one) \u2014 renderPlanImage draws a
+           small arrow there instead of a flat cut end, so one flight
+           crossing a day/zone boundary still reads as one flight. */
+        if(kind==="flight"){ bar.contL=e.start<r.a; bar.contR=e.end>r.b; }
+        bars.push(bar);
       }
     }
     const points=[];
@@ -1057,9 +1089,9 @@ function planRows(){
       if(e.start<r.a||e.start>=r.b) continue;
       points.push({kind:"mel",f:(e.start-r.a)/(r.b-r.a)*24});
     }
-    const d=localParts(r.tz,r.a+12*HOUR);
+    const d=localParts(r.tz,r.labelA+12*HOUR);
     const label=new Intl.DateTimeFormat("en-GB",{timeZone:r.tz,weekday:"short"})
-                  .format(new Date(r.a+12*HOUR))+" "+d.d;
+                  .format(new Date(r.labelA+12*HOUR))+" "+d.d;
     return {tz:r.tz,a:r.a,zoneChange,zoneName:zoneChange?shortPlace(zone):null,label,bars,points};
   });
 }
@@ -1068,8 +1100,8 @@ function planRows(){
    picture never needs its own separate palette to fall out of sync with
    \u2014 with a hardcoded fallback for the headless test harness, which has
    no real CSSOM. */
-const PLAN_COLORS={light:"#a8690c",light2:"#c2994a",dark:"#4a3f8f",
-  sleep:"#1f5a80",nap:"#6d94b0",mel:"#8f3c60",flight:"#3a3a3a"};
+const PLAN_COLORS={light:"#bc830f",light2:"#e7a523",dark:"#7c38c1",
+  sleep:"#104071",mel:"#d04478",flight:"#242424"};
 function planColors(){
   const out={};
   for(const k in PLAN_COLORS){
@@ -1098,17 +1130,18 @@ async function renderPlanImage(){
   const gx=f=>PADX+LABW+f*HOURW;
 
   /* Only list a kind that this particular plan actually draws \u2014 e.g. no
-     "In-flight sleep" swatch on a trip with no in-flight sleep block, no
-     "Melatonin" swatch flying west. "Get bright light" and "Stay in the
-     light" stay two different instructions in the day-by-day list (the
-     text there explains the difference), but they're adjacent, same-color
-     windows -- the chart drew them as two colors for a distinction that
-     doesn't earn a second swatch at a glance, so light2 now just borrows
-     light's color here and shares its one legend entry. */
+     "Melatonin" swatch flying west. Two pairs share one color and one
+     legend entry each rather than getting a second swatch for a
+     distinction that doesn't earn one at a glance: "Get bright light"
+     and "Stay in the light" are adjacent windows, explained apart by
+     text in the day-by-day list, not by color; "In-flight sleep" is the
+     same activity as "Sleep," just a shorter variant, and was confirmed
+     to read as a confusing, unexplained third sleep-adjacent color
+     rather than a useful distinction. */
   const usedKinds=new Set();
   rows.forEach(r=>{ r.bars.forEach(b=>usedKinds.add(b.kind)); r.points.forEach(p=>usedKinds.add(p.kind)); });
   const legendItems=[["Light","light"],["Block light","dark"],["Sleep","sleep"],
-    ["In-flight sleep","nap"],["Melatonin","mel"],["Flight","flight"]]
+    ["Melatonin","mel"],["Flight","flight"]]
     .filter(([,kind])=>usedKinds.has(kind));
 
   /* One pass lays out every element \u2014 each op gets the y it will draw at
@@ -1148,9 +1181,19 @@ async function renderPlanImage(){
         if(b.kind==="flight"){
           g.fillStyle=COL.flight||"#767676";
           g.fillRect(gx(b.f0),y,Math.max(1,gx(b.f1)-gx(b.f0)),FLIGHTH);
+          /* A flat cut end at midnight reads as "stopped here," not
+             "keeps going" \u2014 a flight is the one bar a reader doesn't
+             already expect to wrap the way an overnight sleep bar does.
+             An arrowhead past the row's own edge says "this continues"
+             without needing a key to explain it. */
+          const fcy=y+FLIGHTH/2;
+          if(b.contR){ const x=gx(b.f1);
+            g.beginPath(); g.moveTo(x,fcy-7); g.lineTo(x+8,fcy); g.lineTo(x,fcy+7); g.closePath(); g.fill(); }
+          if(b.contL){ const x=gx(b.f0);
+            g.beginPath(); g.moveTo(x,fcy-7); g.lineTo(x-8,fcy); g.lineTo(x,fcy+7); g.closePath(); g.fill(); }
           continue;
         }
-        g.fillStyle=COL[b.kind==="light2"?"light":b.kind]||"#999999";
+        g.fillStyle=COL[b.kind==="light2"?"light":b.kind==="nap"?"sleep":b.kind]||"#999999";
         g.fillRect(gx(b.f0),y,Math.max(1,gx(b.f1)-gx(b.f0)),BARH);
       }
       g.fillStyle="#222222"; g.font="600 15px "+FONT;
