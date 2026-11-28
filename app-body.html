@@ -710,6 +710,7 @@ function buildPlan(c){
     if(quiet) break;
   }
 
+  let napLeg=null;
   if(flightIdx<0&&bigLeg&&bigLeg.arrTs-bigLeg.depTs>=8*HOUR){
     /* 4.5 h, not 2.5: calibration.md's own raw reading for this westbound
        in-flight rest block is "NAP 20:00-00:30 -- over the body's night,
@@ -718,18 +719,27 @@ function buildPlan(c){
     const dur=bigLeg.arrTs-bigLeg.depTs;
     const nStart=bigLeg.depTs+0.42*dur;
     const nEnd=Math.min(nStart+4.5*HOUR,bigLeg.arrTs-3*HOUR);
-    if(nEnd>nStart+HOUR) ev.push({k:"nap",start:nStart,end:nEnd,point:false,
-      h:"In-flight sleep, then stay awake",
-      d:"One sleep block, over your body's night. Set an alarm.",
-      note:"Awake after this \u2014 shade up, walk the aisle."});
+    if(nEnd>nStart+HOUR){
+      napLeg=bigLeg;
+      ev.push({k:"nap",start:nStart,end:nEnd,point:false,
+        h:"In-flight sleep, then stay awake",
+        d:"One sleep block, over your body's night. Set an alarm.",
+        note:"Awake after this \u2014 shade up, walk the aisle."});
+    }
   }
 
   for(const l of legs){
     const sleptThrough=l===bigLeg&&flightIdx>=0;
+    /* Three cases, not two \u2014 a leg long enough for the in-flight sleep
+       block above still isn't "slept through" (flightIdx<0 there too), so
+       without this it claimed "stay awake" on the very leg that also
+       carries a 4.5 h sleep event, reading as a direct contradiction. */
+    const awakeNote=l===napLeg?" One sleep block is scheduled during this leg; otherwise stay awake.":
+      " Stay awake through this leg.";
     ev.push({k:"flight",start:l.depTs,end:l.arrTs,
       h:l.from+" \u2192 "+l.to,
       d:hm(l.arrTs-l.depTs)+". Switch your watch to "+shortPlace(l.toTz)+" time now."+
-        (sleptThrough?" You'll sleep through most of this.":" Stay awake through this leg."),
+        (sleptThrough?" You'll sleep through most of this.":awakeNote),
       note:null,leg:l});
   }
   ev.sort((a,b)=>a.start-b.start||((a.point?1:0)-(b.point?1:0)));

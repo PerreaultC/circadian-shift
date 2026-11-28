@@ -216,6 +216,13 @@ them; several were arrived at by reversing an earlier choice.
   through-most-of-this) was surfaced on screen for that one kind. `e.d` is
   still untouched in the data model for every kind and still the `.ics`
   alarm body (`buildIcs`).
+  "Stay awake through this leg" was itself wrong on a long-haul leg that
+  also gets the in-flight sleep block below (8h+, not slept through):
+  the flight said stay awake while a sibling event said sleep for 4.5 h
+  in the middle of the same window, a direct contradiction confirmed by
+  a real user reading it that way. `napLeg` (set when that sleep block is
+  actually added) now picks "One sleep block is scheduled during this
+  leg; otherwise stay awake." instead, only for the leg that earns it.
 - **Every event that can cross a flight checks, and says so.** "Bright
   light" and "Block light" both call `overlapsFlight(start,end)` and add
   an "On board: ..." note when it's true; "Stay in the light" (`k:"light2"`,
