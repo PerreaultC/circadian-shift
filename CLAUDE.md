@@ -289,6 +289,17 @@ them; several were arrived at by reversing an earlier choice.
 - **Hand-typed dates.** Native `datetime-local` / `time` pickers were removed
   as fiddly. Fields are plain text with forgiving parsers (`parseTime`,
   `parseWhen`) and canonical reformatting on blur.
+- **`main` scrolls full width; only the text column is narrow.** `#app`
+  used to cap the whole app at `max-width:640px`, which made `main` (the
+  actual `overflow-y:auto` scroll container — `main.scrollTop=0` on tab
+  switch depends on that) only 640px wide too. On any window wider than
+  that, the empty margins either side were plain `body`, which doesn't
+  scroll at all, so a visitor had to land the cursor inside that narrow
+  column for the wheel or trackpad to do anything — confirmed confusing,
+  not just theoretically so. `nav` and a new inner `.wrap` (around the
+  `.pane` sections) each carry their own `max-width:640px;margin:0 auto`
+  now instead; `main` itself spans the full viewport, so scrolling works
+  anywhere on the page and only the reading column stays centered.
 - Owner's own hours, used as defaults: **22:00 / 06:00**, Phoenix.
 
 ## Calibration
