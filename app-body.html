@@ -576,10 +576,17 @@ function buildPlan(c){
   const forcedWake=departTs-(c.lead||4)*HOUR;
   for(const C of cyc){
     if(C.i<0||C.onPlane||C.bed>=departTs||C.wake<=forcedWake) continue;
-    /* Going to bed early to protect the night only makes sense when you are
-       advancing. Flying west it would undo the delay you just built, so the
-       night is simply shorter and you make it up with a nap on board. */
-    const earliestBed=dir==="advance"?C.bed-2*HOUR:C.bed;
+    /* This 2 h allowance used to be advance-only, on the theory that
+       going to bed early while delaying would undo the shift. It doesn't:
+       the evening "Bright light" window is a fixed span relative to
+       nextBed (nextBed-5.5h to nextBed-1.5h), so moving bed earlier moves
+       the window's clock time, not its length or its position relative
+       to that night's own Tmin. Confirmed by running the full invariant
+       suite against the change, not just by this reasoning. Restricting
+       it to advance only meant a delay-direction night forced short by
+       an early flight could be compressed all the way to the 2 h floor
+       below, instead of the same 4 h-ish floor advance trips get. */
+    const earliestBed=C.bed-2*HOUR;
     if(forcedWake-earliestBed>=2*HOUR){
       C.bed=Math.max(earliestBed,forcedWake-sleepMin*MIN);
       C.wake=forcedWake; C.forced=true;
@@ -734,7 +741,7 @@ function buildPlan(c){
        block above still isn't "slept through" (flightIdx<0 there too), so
        without this it claimed "stay awake" on the very leg that also
        carries a 4.5 h sleep event, reading as a direct contradiction. */
-    const awakeNote=l===napLeg?" One sleep block is scheduled during this leg; otherwise stay awake.":
+    const awakeNote=l===napLeg?" Stay awake before and after one sleep block around the middle of the flight (see below).":
       " Stay awake through this leg.";
     ev.push({k:"flight",start:l.depTs,end:l.arrTs,
       h:l.from+" \u2192 "+l.to,
@@ -996,8 +1003,8 @@ function planRows(){
     const [a,b]=dayBounds(f.tz,f.start);
     return {tz:f.tz,a,b};
   });
-  const flown={};                   // a departure instant falls inside two days
-                                    // when the clock changes; tag it once
+  const flown={}, landed={};        // a departure/arrival instant falls inside
+                                    // two days when the clock changes; tag once
   let zone=null;
   return rows.map(r=>{
     const zoneChange=r.tz!==zone; zone=r.tz;
@@ -1016,11 +1023,15 @@ function planRows(){
       if(e.start<r.a||e.start>=r.b) continue;
       points.push({kind:"mel",f:(e.start-r.a)/(r.b-r.a)*24});
     }
-    /* Take-off goes in the grid, not a trailing column, same as before. */
+    /* Take-off and landing both go in the grid, not a trailing column. */
     plan.legs.forEach(function(l,li){
       if(l.depTs>=r.a&&l.depTs<r.b&&!flown[li]){
         flown[li]=1;
         points.push({kind:"flight",f:(l.depTs-r.a)/(r.b-r.a)*24});
+      }
+      if(l.arrTs>=r.a&&l.arrTs<r.b&&!landed[li]){
+        landed[li]=1;
+        points.push({kind:"flight",f:(l.arrTs-r.a)/(r.b-r.a)*24,arr:true});
       }
     });
     const d=localParts(r.tz,r.a+12*HOUR);
@@ -1113,7 +1124,11 @@ async function renderPlanImage(){
       for(const p of r.points){
         const cx=gx(p.f), cy=y+BARH/2;
         g.fillStyle=COL[p.kind]||"#333333";
-        if(p.kind==="flight"){
+        if(p.kind==="flight"&&p.arr){
+          /* Landing: a downward triangle, same color as take-off's
+             rightward one, so one "Flight" legend swatch covers both. */
+          g.beginPath(); g.moveTo(cx-7,cy-6); g.lineTo(cx+7,cy-6); g.lineTo(cx,cy+7); g.closePath(); g.fill();
+        }else if(p.kind==="flight"){
           g.beginPath(); g.moveTo(cx-6,cy-9); g.lineTo(cx+7,cy); g.lineTo(cx-6,cy+9); g.closePath(); g.fill();
         }else{
           g.beginPath(); g.arc(cx,cy,5,0,Math.PI*2); g.fill();

@@ -145,6 +145,22 @@ delays instead.
   Guaranteed invariant: never asleep inside that window. If the user is up
   before CBTmin, light is blocked until CBTmin passes — switching the lights on
   at 02:00 is in the *delay* zone and undoes days of work.
+- **The 2 h "go to bed early" allowance for a forced-wake night applies to
+  both directions, not just advance.** It used to be advance-only
+  (`earliestBed=dir==="advance"?C.bed-2*HOUR:C.bed`), on the theory that
+  moving bed earlier while delaying would undo that night's shift. It
+  doesn't: the evening "Bright light" window is a fixed span *relative to*
+  `nextBed` (`nextBed-5.5h` to `nextBed-1.5h`), so moving bed earlier
+  moves the window's clock time, not its length or its position relative
+  to that night's own Tmin. Confirmed by running the full invariant suite
+  against the change, not just by that reasoning. The asymmetry meant a
+  delay-direction night forced short by an early flight (a real case: a
+  westward-resolving trip — e.g. one that wraps, like PHX→NRT — with an
+  8am-ish departure) could be compressed all the way down to the 2 h
+  floor below, while an advance-direction trip in the identical bind
+  would stop around 4 h. Confirmed by a real user flagging the resulting
+  "2 h of sleep, then 11.5 h awake" schedule as implausible to actually
+  follow, not just uncomfortable to read about.
 - **Long way round.** For large eastward gaps, delaying can arrive sooner since
   delays shift ~2x faster. Checked automatically.
 - **Once settled**, instructions stop after one consolidation night.
