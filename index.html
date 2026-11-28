@@ -41,7 +41,7 @@
   --c-nap:#6d94b0;
   --c-mel:#8f3c60;
   --c-caf:#3c6640;
-  --c-flight:#767676;
+  --c-flight:#3a3a3a;
   --c-free:#9a9a9a;
 
   --mono:Arial,Helvetica,sans-serif;
@@ -633,12 +633,12 @@ function buildPlan(c){
     if(settled&&i>=0) settledRun++; else settledRun=0;
     const quiet=settledRun>=2;
     const nextBed=nx?nx.bed:wake+16*HOUR;
-    const darkLead=dir==="advance"?2*HOUR:1.5*HOUR;
+    const darkLead=2*HOUR;   // advance only now; see the dark-event add() below
 
     if(i>=0&&C.skip){
       add({k:"done",start:departTs-(c.lead||DEF_LEAD)*HOUR,end:departTs-(c.lead||DEF_LEAD)*HOUR+15*MIN,
         cbt,shift,i,point:true,
-        h:"No night before this one",
+        h:"Bank sleep before this flight",
         d:"The flight leaves too early to sleep first. Bank sleep the night before and take it on board instead.",note:null});
     }
     if(i>=0&&!C.skip){
@@ -650,9 +650,16 @@ function buildPlan(c){
         note: C.onPlane||overlapsFlight(bed,wake)
           ? "Eye mask, earplugs, skip the meal service." : null});
 
-      if(!quiet&&!C.skip) add({k:"dark",start:bed-darkLead,end:bed,cbt,shift,i,hyg:dir!=="advance",
-        h:dir==="advance"?"Block light":"Wind down",
-        d:dir==="advance"?"Blue-blockers on, lights down.":"Lights down, screens off.",
+      /* Advance only. The delay-direction equivalent ("Wind down") was
+         never phase work to begin with -- the actual light-seeking window
+         already stops 90 min before bed on purpose (next block), and this
+         was just a sleep-hygiene reminder for the stretch after that. An
+         event with no science behind it, labelled like the ones that do
+         have science behind them, read as more significant than it was;
+         removed rather than relabelled. */
+      if(!quiet&&!C.skip&&dir==="advance") add({k:"dark",start:bed-darkLead,end:bed,cbt,shift,i,
+        h:"Block light",
+        d:"Blue-blockers on, lights down.",
         note: overlapsFlight(bed-darkLead,bed)?"On board: sunglasses, shade down.":null});
     }
 
@@ -667,7 +674,7 @@ function buildPlan(c){
         d:"Up before your clock's low point. Light now would push it the wrong way \u2014 wait until "+fmtTime(zoneAt(cbt),cbt)+".",
         note:"Airport and cabin lighting too. Sunglasses if you have to."});
       add({k:"light",start:lightFrom,end:lightFrom+4*HOUR,cbt,shift,i,
-        h:"Bright light",
+        h:"Get bright light",
         d:"Get outside. Indoors, a 10,000 lux box.",
         note: overlapsFlight(lightFrom,lightFrom+4*HOUR)?"On board: shade up, screen bright.":null});
       const t2a=lightFrom+4*HOUR, t2b=Math.min(lightFrom+10*HOUR,nextBed-2*HOUR);
@@ -683,8 +690,8 @@ function buildPlan(c){
         d:"Keep the afternoon bright.",
         note: overlapsFlight(t2a,t2b)?"On board: shade up, screens bright.":null});
       add({k:"light",start:nextBed-5.5*HOUR,end:nextBed-1.5*HOUR,cbt:nCbt,shift,i,
-        h:"Bright light",
-        d:"Bright light, stopping 90 min before bed.",
+        h:"Get bright light",
+        d:"Get bright light, stopping 90 min before bed.",
         note: overlapsFlight(nextBed-5.5*HOUR,nextBed-1.5*HOUR)?"On board: shade up, screens bright.":null});
       /* Burgess Ch. 16: avoid light in the 4 hours AFTER Tmin, i.e. up to
          cbt+4*HOUR \u2014 not darkFrom+4*HOUR. Since cbt = wake-3*HOUR, most
@@ -714,7 +721,7 @@ function buildPlan(c){
          take more) is in the Trip page's tips, not repeated per event. */
       const t=cbt-10*HOUR;
       add({k:"mel",start:t,end:t+15*MIN,cbt,shift,i,point:true,
-        h:"Melatonin 0.5 mg",
+        h:"Take melatonin (0.5 mg)",
         d:"10 h before your clock's low point.",
         note:null});
     }
@@ -732,7 +739,7 @@ function buildPlan(c){
 
     if(settled&&i>=0&&(!cyc[n-1]||cyc[n-1].shift<total-0.01)){
       add({k:"done",start:wake+30*MIN,end:wake+HOUR,cbt,shift,i,point:true,
-        h:"Fully shifted",
+        h:"Fully shifted, hold this schedule",
         d:"On local time. Hold this schedule.",note:null});
     }
     if(quiet) break;
@@ -1024,13 +1031,17 @@ function planRows(){
     const [a,b]=dayBounds(f.tz,f.start);
     return {tz:f.tz,a,b};
   });
-  const flown={}, landed={};        // a departure/arrival instant falls inside
-                                    // two days when the clock changes; tag once
   let zone=null;
   return rows.map(r=>{
     const zoneChange=r.tz!==zone; zone=r.tz;
     const bars=[];
-    for(const kind of ["light2","light","dark","nap","sleep"]){
+    /* "flight" is a thin stripe, not a full bar (drawn separately in
+       renderPlanImage) -- its own start/end edges already mark take-off
+       and landing, which used to need their own triangle markers. Those
+       were confirmed unclear (what's a sideways triangle supposed to
+       mean?) and are gone now that the stripe itself shows exactly when
+       the flight starts and ends. */
+    for(const kind of ["light2","light","dark","nap","sleep","flight"]){
       for(const e of plan.ev){
         if(e.k!==kind||e.point) continue;
         const s0=Math.max(e.start,r.a), s1=Math.min(e.end,r.b);
@@ -1040,21 +1051,12 @@ function planRows(){
     }
     const points=[];
     for(const e of plan.ev){
-      if(e.k!=="mel"||e.h.indexOf("Melatonin")!==0) continue;
+      // Only one "mel" variant exists now that "Melatonin: skip it" is
+      // gone, so there's nothing left to distinguish by heading text.
+      if(e.k!=="mel") continue;
       if(e.start<r.a||e.start>=r.b) continue;
       points.push({kind:"mel",f:(e.start-r.a)/(r.b-r.a)*24});
     }
-    /* Take-off and landing both go in the grid, not a trailing column. */
-    plan.legs.forEach(function(l,li){
-      if(l.depTs>=r.a&&l.depTs<r.b&&!flown[li]){
-        flown[li]=1;
-        points.push({kind:"flight",f:(l.depTs-r.a)/(r.b-r.a)*24});
-      }
-      if(l.arrTs>=r.a&&l.arrTs<r.b&&!landed[li]){
-        landed[li]=1;
-        points.push({kind:"flight",f:(l.arrTs-r.a)/(r.b-r.a)*24,arr:true});
-      }
-    });
     const d=localParts(r.tz,r.a+12*HOUR);
     const label=new Intl.DateTimeFormat("en-GB",{timeZone:r.tz,weekday:"short"})
                   .format(new Date(r.a+12*HOUR))+" "+d.d;
@@ -1067,7 +1069,7 @@ function planRows(){
    \u2014 with a hardcoded fallback for the headless test harness, which has
    no real CSSOM. */
 const PLAN_COLORS={light:"#a8690c",light2:"#c2994a",dark:"#4a3f8f",
-  sleep:"#1f5a80",nap:"#6d94b0",mel:"#8f3c60",flight:"#767676"};
+  sleep:"#1f5a80",nap:"#6d94b0",mel:"#8f3c60",flight:"#3a3a3a"};
 function planColors(){
   const out={};
   for(const k in PLAN_COLORS){
@@ -1097,12 +1099,17 @@ async function renderPlanImage(){
 
   /* Only list a kind that this particular plan actually draws \u2014 e.g. no
      "In-flight sleep" swatch on a trip with no in-flight sleep block, no
-     "Melatonin" swatch flying west. */
+     "Melatonin" swatch flying west. "Get bright light" and "Stay in the
+     light" stay two different instructions in the day-by-day list (the
+     text there explains the difference), but they're adjacent, same-color
+     windows -- the chart drew them as two colors for a distinction that
+     doesn't earn a second swatch at a glance, so light2 now just borrows
+     light's color here and shares its one legend entry. */
   const usedKinds=new Set();
   rows.forEach(r=>{ r.bars.forEach(b=>usedKinds.add(b.kind)); r.points.forEach(p=>usedKinds.add(p.kind)); });
-  const legendItems=[["Bright light","light"],["Stay in the light","light2"],
-    ["Block light","dark"],["Sleep","sleep"],["In-flight sleep","nap"],
-    ["Melatonin","mel"],["Flight","flight"]].filter(([,kind])=>usedKinds.has(kind));
+  const legendItems=[["Light","light"],["Block light","dark"],["Sleep","sleep"],
+    ["In-flight sleep","nap"],["Melatonin","mel"],["Flight","flight"]]
+    .filter(([,kind])=>usedKinds.has(kind));
 
   /* One pass lays out every element \u2014 each op gets the y it will draw at
      \u2014 which gives the total height before any of it is drawn onto a
@@ -1133,11 +1140,17 @@ async function renderPlanImage(){
   rows.forEach(r=>{
     if(r.zoneChange) put(ZONEH,(g,y)=>{ g.fillStyle="#767676"; g.font="13px "+FONT;
       g.fillText(r.zoneName+" time",PADX+LABW,y+7); });
+    const FLIGHTH=8;   // a thin stripe, not a full bar \u2014 see planRows
     put(BARH+ROWGAP,(g,y)=>{
       g.strokeStyle="#e2e2e2"; g.lineWidth=1;
       g.beginPath(); g.moveTo(PADX,y+BARH+ROWGAP-1); g.lineTo(W-PADX,y+BARH+ROWGAP-1); g.stroke();
       for(const b of r.bars){
-        g.fillStyle=COL[b.kind]||"#999999";
+        if(b.kind==="flight"){
+          g.fillStyle=COL.flight||"#767676";
+          g.fillRect(gx(b.f0),y,Math.max(1,gx(b.f1)-gx(b.f0)),FLIGHTH);
+          continue;
+        }
+        g.fillStyle=COL[b.kind==="light2"?"light":b.kind]||"#999999";
         g.fillRect(gx(b.f0),y,Math.max(1,gx(b.f1)-gx(b.f0)),BARH);
       }
       g.fillStyle="#222222"; g.font="600 15px "+FONT;
@@ -1145,15 +1158,7 @@ async function renderPlanImage(){
       for(const p of r.points){
         const cx=gx(p.f), cy=y+BARH/2;
         g.fillStyle=COL[p.kind]||"#333333";
-        if(p.kind==="flight"&&p.arr){
-          /* Landing: a downward triangle, same color as take-off's
-             rightward one, so one "Flight" legend swatch covers both. */
-          g.beginPath(); g.moveTo(cx-7,cy-6); g.lineTo(cx+7,cy-6); g.lineTo(cx,cy+7); g.closePath(); g.fill();
-        }else if(p.kind==="flight"){
-          g.beginPath(); g.moveTo(cx-6,cy-9); g.lineTo(cx+7,cy); g.lineTo(cx-6,cy+9); g.closePath(); g.fill();
-        }else{
-          g.beginPath(); g.arc(cx,cy,5,0,Math.PI*2); g.fill();
-        }
+        g.beginPath(); g.arc(cx,cy,5,0,Math.PI*2); g.fill();
       }
     });
   });

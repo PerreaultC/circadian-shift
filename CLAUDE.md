@@ -110,8 +110,14 @@ delays instead.
 - **Westbound is not a mirror of eastbound.** The landing night aims straight
   at the destination's own bedtime; sleep pressure from a stretched travel day
   carries it. Evening light stops 90 min before bed (later light delays sleep
-  onset), and the wind-down window after it is sleep hygiene, not phase work
-  (`hyg: true` — exclude it from PRC assertions).
+  onset). The stretch after that used to get its own "Wind down" event
+  (`hyg: true`, excluded from the PRC assertions below for exactly this
+  reason) — removed rather than relabelled, on direct feedback that an
+  event with no science behind it, named and colored like the ones that
+  do have science behind them, read as more significant than it was. The
+  advance-direction "Block light" slot is unaffected: that one *is* phase
+  work, so it stays. `darkLead` (the lead time before bed that event
+  spans) is advance-only now too.
 - **A westbound flight slept end to end is still a delay day.** The
   post-wake "Block light" window and the pre-bedtime "Stay in the
   light"/"Bright light" windows are computed from two different anchors
@@ -256,6 +262,23 @@ them; several were arrived at by reversing an earlier choice.
   tripping `planRows`' mel-point detection (`e.h.indexOf("Melatonin")`)
   and making the picture's legend show a "Melatonin" swatch on westbound
   trips that never actually dose any.
+- **Every heading is the instruction, not a label for one.** Prompted by
+  the same feedback as above, generalized: a reader shouldn't have to
+  infer the action from a noun phrase next to a time range. Renamed —
+  `"Bright light"` to `"Get bright light"` (and the legend entry to
+  match); `"Melatonin 0.5 mg"` to `"Take melatonin (0.5 mg)"`, which also
+  let `planRows`' mel-point check drop back to a plain `e.k==="mel"` now
+  that there's only one `mel` variant left to match; `"No night before
+  this one"` (a statement) to `"Bank sleep before this flight"` (what to
+  actually do); `"Fully shifted"` (a status) to `"Fully shifted, hold
+  this schedule"`, keeping the milestone and adding the instruction
+  rather than replacing one with the other, matching the comma-joined
+  shape `"In-flight sleep, then stay awake"` already used. Left alone:
+  `"Sleep"`, `"Block light"`, `"Stop caffeine"`, `"Keep the lights low"`,
+  `"Stay in the light"` — already imperative verbs, nothing to fix. The
+  flight heading itself (the route code) stays a label on purpose; the
+  instruction for that event lives in its own on-screen `e.d` text (see
+  "except the flight" above), not in the heading.
 - **No settings that do not earn their place.** A standard/aggressive toggle,
   melatonin dose and timing dropdowns, a prep-days slider, an "earliest
   you'll wake" livability floor, and (most recently) an explicit home-time-zone
@@ -282,14 +305,40 @@ them; several were arrived at by reversing an earlier choice.
   `planColors` reads the actual `--c-*` custom properties the Plan page's
   own event rail uses (hardcoded fallback for the headless test harness,
   which has no real CSSOM), so the picture and the on-screen list can never
-  show different colors for the same thing. Melatonin and take-off are
-  point markers (a dot, a triangle) rather than a character. Every hour
-  still gets a tick and a rotated label on the ruler — a photo has no
-  phone-width limit to respect — and the canvas text is plain
-  `Arial,Helvetica,sans-serif` now too, since nothing in a bar chart needs
-  a monospace grid the way character art did. The calendar download stays
-  the one styled as the primary action; the picture is the take-away, not
-  the mechanism.
+  show different colors for the same thing. Melatonin is a point marker
+  (a dot) rather than a character. Every hour still gets a tick and a
+  rotated label on the ruler — a photo has no phone-width limit to
+  respect — and the canvas text is plain `Arial,Helvetica,sans-serif` now
+  too, since nothing in a bar chart needs a monospace grid the way
+  character art did. The calendar download stays the one styled as the
+  primary action; the picture is the take-away, not the mechanism.
+- **Flight is a thin stripe, not two triangles.** Take-off and landing
+  used to be separate point markers (a rightward and a downward triangle)
+  on the `points` layer. Confirmed unclear on direct feedback — a sideways
+  triangle isn't a recognized symbol for "departs," and the two markers
+  didn't show the flight's actual duration, just its endpoints. `"flight"`
+  is now one more kind in `planRows`' bar-collecting loop (same clip-to-
+  row-bounds logic as light/dark/sleep), drawn as a thin `FLIGHTH=8`px
+  stripe across the top of the row instead of a full-height bar, so it
+  overlays without hiding whatever light/dark/sleep is scheduled under it.
+  The stripe's own edges already mark the exact take-off and landing
+  instants, which is what the triangles were trying and failing to do
+  more awkwardly. `--c-flight` also went from `#767676` to `#3a3a3a` —
+  the original mid-gray nearly disappeared as a thin stripe against both
+  the white page and the lighter bar colors; confirmed hard to see on
+  direct feedback, not just a guess.
+- **"Get bright light" and "Stay in the light" share one color and one
+  legend entry in the picture, not two.** They stay two different
+  instructions in the day-by-day list, with different text explaining the
+  difference (the core 4 h window vs. the longer, softer tail) — but
+  that distinction doesn't survive translation to a glance-able chart
+  with no text, and having it cost a second, similarly-colored swatch
+  was flagged as "too many colors" on direct feedback. They're adjacent,
+  contiguous windows (`light2` always ends exactly where `light` begins,
+  or vice versa), so merging their chart color draws them as one
+  continuous bar rather than introducing a visible seam. The underlying
+  event data and the Plan page's own two-tone list are unchanged — only
+  `renderPlanImage`'s bar-fill and `legendItems` collapse the two.
 - **The picture's title is just the route.** It used to be
   `"PHX -> LHR   advance 8 h at 1.5 h/day"` with a date-range subtitle below
   it (`fmtDate` of the first and last row). Both are gone: the direction,
