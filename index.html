@@ -978,11 +978,22 @@ function buildIcs(){
    page's own event list uses. Meant to be saved to a camera roll and
    glanced at \u2014 so it carries the shape of the week, not the fine print.
    ============================================================ */
+/* Noon to noon, not midnight to midnight \u2014 a normal night's sleep then
+   sits wholly inside one row instead of being cut in half at the
+   midnight seam, which is what the picture's row boundary is for: showing
+   a night as one unbroken bar. The window containing `ts` is named for
+   the calendar day its own noon falls on (the usual sleep-research
+   convention: a noon-to-noon span holds that day's daytime and that
+   night's sleep, same label). */
 function dayBounds(tz,ts){
-  const p=localParts(tz,ts);
-  const a=zonedToTs(tz,p.y,p.mo,p.d,0,0);
-  const q=localParts(tz,a+36*HOUR);
-  return [a,zonedToTs(tz,q.y,q.mo,q.d,0,0)];
+  let p=localParts(tz,ts);
+  let a=zonedToTs(tz,p.y,p.mo,p.d,12,0);
+  if(ts<a){
+    p=localParts(tz,ts-24*HOUR);
+    a=zonedToTs(tz,p.y,p.mo,p.d,12,0);
+  }
+  const q=localParts(tz,a+24*HOUR);
+  return [a,zonedToTs(tz,q.y,q.mo,q.d,12,0)];
 }
 /* Typed by hand, so accept what people actually type: 4:10pm, 4:10 PM,
    16:10, 10/7/2026, 10-07-26, 10.7.2026. Canonical form goes back into the
@@ -1029,26 +1040,31 @@ const padL=(s,n)=>{ s=String(s); while(s.length<n) s=" "+s; return s; };
    rather than snapped to a character cell. */
 function planRows(){
   if(!plan) return null;
+  /* One row per noon-to-noon window, not per calendar date \u2014 dayKey
+     (midnight-anchored) would disagree with dayBounds (noon-anchored)
+     about which events share a "day," so two events on either side of a
+     midnight that both fall in the same noon-to-noon window could be
+     keyed apart and produce two rows with the identical bounds. Deriving
+     the key from the window itself (`tz` plus the window's own start)
+     guarantees every event that belongs in one window is keyed into it,
+     and nothing else. */
   const groups=new Map();
   for(const e of plan.ev){
-    const k=dayKey(e.tz,e.start);
-    if(!groups.has(k)) groups.set(k,e);
+    const [a,b]=dayBounds(e.tz,e.start);
+    const k=e.tz+"|"+a;
+    if(!groups.has(k)) groups.set(k,{tz:e.tz,a,b,labelA:a});
   }
-  const rows=[...groups.values()].map(f=>{
-    const [a,b]=dayBounds(f.tz,f.start);
-    return {tz:f.tz,a,b,labelA:a};
-  });
+  const rows=[...groups.values()];
   /* Two adjacent rows in different zones each compute their own
-     midnight-to-midnight window independently, and those can overlap in
+     noon-to-noon window independently, and those can overlap in
      absolute time \u2014 e.g. a Phoenix "day" and the Tokyo "day" that
      starts partway through it, in UTC, can share many hours. Both rows
      would then draw the same event (a long flight, say) twice. The real
      boundary is plan.switchTs, the instant every event's own zoneAt()
-     already switches on, not either row's independently-computed
-     midnight; snap the rows to meet exactly there instead. `labelA`
-     keeps the original midnight for the date label below \u2014 it assumes
-     "+12h always lands mid-day," which stops holding once `a` itself can
-     be an afternoon switchTs instead of midnight. */
+     already switches on, not either row's independently-computed noon;
+     snap the rows to meet exactly there instead. `labelA` keeps the
+     original noon for the date label below, since `a` itself can become
+     an arbitrary switchTs instead. */
   for(let i=1;i<rows.length;i++){
     if(rows[i].tz!==rows[i-1].tz){
       rows[i-1].b=plan.switchTs;
@@ -1089,9 +1105,9 @@ function planRows(){
       if(e.start<r.a||e.start>=r.b) continue;
       points.push({kind:"mel",f:(e.start-r.a)/(r.b-r.a)*24});
     }
-    const d=localParts(r.tz,r.labelA+12*HOUR);
+    const d=localParts(r.tz,r.labelA);
     const label=new Intl.DateTimeFormat("en-GB",{timeZone:r.tz,weekday:"short"})
-                  .format(new Date(r.labelA+12*HOUR))+" "+d.d;
+                  .format(new Date(r.labelA))+" "+d.d;
     return {tz:r.tz,a:r.a,zoneChange,zoneName:zoneChange?shortPlace(zone):null,label,bars,points};
   });
 }
@@ -1154,6 +1170,16 @@ async function renderPlanImage(){
   put(26,(g,y)=>{ g.fillStyle="#222222"; g.font="600 20px "+FONT;
     g.fillText(L0.from+" to "+LN.to,PADX,y); });
 
+  /* Rows run noon to noon now (see dayBounds), so a row's own calendar
+     date sits at its two ends, not its middle \u2014 midnight, the date
+     change a reader actually looks for, falls in the center instead. The
+     hour ruler's "0" already marks the spot, but one digit among 24 is
+     easy to miss; label it once here and carry a guideline down through
+     every row so the center reads as a boundary at a glance, not just
+     another tick. */
+  put(14,(g,y)=>{ g.fillStyle="#767676"; g.font="11px "+FONT; g.textAlign="center";
+    g.fillText("midnight",gx(12),y+10); g.textAlign="left"; });
+
   put(TICKH,(g,y)=>{
     const base=y+TICKH-10;
     g.strokeStyle="#cccccc";
@@ -1165,11 +1191,12 @@ async function renderPlanImage(){
     g.fillStyle="#555555"; g.font="11px "+FONT; g.textAlign="right";
     for(let h=0;h<24;h++){
       g.save(); g.translate(gx(h),base-16); g.rotate(-Math.PI/2);
-      g.fillText(String(h),0,0); g.restore();
+      g.fillText(String((h+12)%24),0,0); g.restore();
     }
     g.textAlign="left";
   });
 
+  const rowsTop=y;
   rows.forEach(r=>{
     if(r.zoneChange) put(ZONEH,(g,y)=>{ g.fillStyle="#767676"; g.font="13px "+FONT;
       g.fillText(r.zoneName+" time",PADX+LABW,y+7); });
@@ -1204,6 +1231,12 @@ async function renderPlanImage(){
         g.beginPath(); g.arc(cx,cy,5,0,Math.PI*2); g.fill();
       }
     });
+  });
+  const rowsBottom=y-ROWGAP;
+  put(0,(g)=>{
+    g.save(); g.setLineDash([4,3]); g.strokeStyle="#999999"; g.lineWidth=1;
+    g.beginPath(); g.moveTo(gx(12),rowsTop); g.lineTo(gx(12),rowsBottom); g.stroke();
+    g.restore();
   });
 
   y+=8;

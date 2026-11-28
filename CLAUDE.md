@@ -358,6 +358,56 @@ them; several were arrived at by reversing an earlier choice.
   what's happening. Only drawn for `flight`; every other bar kind already
   reads fine wrapping past midnight the way an overnight sleep block
   intuitively does, and arrows on all of them would be noise, not signal.
+- **Rows run noon to noon now, not midnight to midnight.** A normal
+  night's sleep (22:00-06:00, say) used to be split in half at the row
+  boundary -- a sliver on the bed-night's row from bedtime to midnight, a
+  second sliver on the next row from midnight to wake -- which read as a
+  gap or a missing night on direct feedback: a real itinerary's Wednesday
+  sleep looked cut off at the row's edge with nothing to explain why.
+  `dayBounds` now returns `[noon, noon+24h)` instead of `[midnight,
+  midnight+24h)`; the window containing a timestamp is named for
+  whichever calendar day its own noon falls on (a timestamp before that
+  day's noon belongs to the *previous* day's noon-to-noon window
+  instead). A full night's sleep never straddles noon, so it now sits
+  wholly inside one row. The `switchTs` clamp described above (two
+  adjacent different-tz rows meeting at the exact zone-switch instant,
+  not their own independently-computed boundary) is unchanged in
+  principle, just operating on noon-aligned windows instead of
+  midnight-aligned ones. Two consequences, both caught by direct
+  comparison against the itinerary that exposed the original gap, not
+  assumed:
+  - `planRows`' row-grouping key used to be the plain (midnight-based)
+    `dayKey`, which now disagrees with the (noon-based) window
+    `dayBounds` computes -- two events on either side of a midnight that
+    both belong to the *same* noon-to-noon window could get grouped under
+    different `dayKey`s, producing two rows with identical bounds and
+    content, confirmed on this same itinerary before the fix. Fixed by
+    deriving the grouping key directly from each event's own `dayBounds`
+    result (`e.tz+"|"+a`) instead of a separately-computed date string, so
+    the key and the window can never disagree.
+  - The hour ruler's tick labels, which used to read 0-23 left to right
+    matching a midnight-anchored row exactly, now read `(h+12)%24` --
+    12...23, 0...11 -- since position 0 in a noon-anchored row is noon,
+    not midnight.
+  A side effect, not a goal: the old midnight scheme could produce a
+  degenerate row roughly an hour wide when a zone switch landed just
+  after that row's own midnight (a Phoenix-tagged day that was almost
+  entirely in Tokyo time by the time anyone was awake), stretched to fill
+  the same 24-unit ruler width as a real 24-hour row -- visually implying
+  a whole day out of a single hour. That row no longer exists under the
+  noon scheme: the same events land inside the previous day's row
+  instead, where they chronologically belong.
+- **A labeled dashed guideline marks midnight at the center of every
+  row.** Once rows run noon to noon, the date a reader actually looks
+  for -- midnight, where one calendar day becomes the next -- sits in the
+  middle of each row instead of at its edge. The ruler's own "0" tick
+  already marks the spot, but one digit among 24 is easy to miss,
+  confirmed on direct feedback asking for "a clear marker." A one-time
+  "midnight" label above the ruler plus a dashed vertical guideline
+  (`renderPlanImage`, drawn after every row so it sits on top of the
+  bars, spanning from the top of the first row to the bottom of the last)
+  makes the center read as a boundary at a glance instead of just another
+  tick.
 - **A chart color per kind that's actually easy to tell apart, picked by
   hue, not just by looking different in isolation.** The old set (Light
   `#a8690c`, Block light `#4a3f8f`, Sleep `#1f5a80`) put Block light and
