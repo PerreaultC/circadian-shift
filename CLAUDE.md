@@ -118,6 +118,36 @@ delays instead.
   advance-direction "Block light" slot is unaffected: that one *is* phase
   work, so it stays. `darkLead` (the lead time before bed that event
   spans) is advance-only now too.
+- **The landing night's jump is capped at 4 h, not asserted in full.**
+  Aiming straight at `landBed` used to mean that first post-arrival night
+  could claim the entire remaining total in one step — on PHX→NRT (total
+  8 h), three prep nights (3 h) were followed by a single night jumping
+  straight to 8, calling the trip "fully shifted" the day after landing.
+  Flagged directly: that is four times the 2 h/day delay rate this file
+  treats as the outer safety ceiling everywhere else, and isn't a believable
+  claim about the body's actual clock, only about the sleep schedule.
+  Fixed on explicit request — cap the jump, and recover the difference by
+  starting prep earlier instead, so more of the shift has genuinely
+  happened, a night at a time, by the night before departure. `LAND_JUMP_CAP`
+  (4 h) bounds the landing night's own step; `EXTRA_PREP_CAP` (2 nights)
+  bounds how far prep can reach back to make that cap achievable — "one or
+  two days earlier," not unbounded, since `prep` beyond the cited source's
+  3 nights is itself already a departure from the literature. The extra
+  days are only added when needed: `buildPlan` previews the landing
+  night's raw (uncapped) target before deciding `preDays` — that target is
+  invariant to `preDays` itself, since every extra prep night just pushes
+  the anchor a day earlier and the matching cycle lands on the same
+  calendar slot either way — then adds just enough nights (up to the cap)
+  to keep the jump at or under 4 h. A short trip whose landing jump is
+  already under 4 h (e.g. PHX→SYD, 2.33 h) gets no extra nights at all.
+  Only touches the `landBed` mechanism (westbound landing on a non-morning
+  arrival); the eastbound flight-sleep jump (`flightShift`) has the same
+  shape of problem but was explicitly left out of this change's scope, and
+  a route where the flight itself lands in the morning (`destMorning`
+  below) uses that mechanism instead and skips this one entirely. On
+  PHX→NRT this now reaches shift 1, 2, 3, 4 over four prep nights (`prep`
+  extended from 3 to 4), then 8 on the landing night — a 4 h jump, at the
+  cap, instead of 5.
 - **A westbound flight slept end to end is still a delay day.** The
   post-wake "Block light" window and the pre-bedtime "Stay in the
   light"/"Bright light" windows are computed from two different anchors
@@ -408,6 +438,18 @@ them; several were arrived at by reversing an earlier choice.
   bars, spanning from the top of the first row to the bottom of the last)
   makes the center read as a boundary at a glance instead of just another
   tick.
+- **Every row names both calendar days it spans, not just the one it's
+  keyed on.** A noon-to-noon row is labelled for the day its own noon
+  falls in — the left half, before the midnight guideline — but the right
+  half, after that line, is already the next calendar day, which wasn't
+  obvious from one bold label sitting at the row's left edge. Confirmed
+  genuinely ambiguous on direct feedback: "with midnight in the middle,
+  it's not clear which side of the midnight line the day in that row
+  corresponds to." `planRows` now also computes `label2` (`labelA+24*HOUR`,
+  same weekday+date formatting as `label`), and `renderPlanImage` draws it
+  smaller and muted directly under the main label — e.g. "Fri 30" in bold,
+  "→ Sat 31" in gray underneath — so every row answers the question
+  without needing a second guideline or a key.
 - **A chart color per kind that's actually easy to tell apart, picked by
   hue, not just by looking different in isolation.** The old set (Light
   `#a8690c`, Block light `#4a3f8f`, Sleep `#1f5a80`) put Block light and
@@ -450,6 +492,28 @@ them; several were arrived at by reversing an earlier choice.
   (e.g. Sleep/blue next to Block light/violet, not next to Melatonin/rose)
   so the hue cue and the luminance cue don't go weak on the same pair at
   once.
+- **Light is a true sun-yellow now, not an amber/ochre.** Direct request:
+  "make the color of light more sun-yellow." The previous `#bc830f`
+  (H≈40°, S≈85%) was constrained to a specific luminance *tier* (L=0.270,
+  see above) for pairwise contrast, and the same hue at that luminance
+  reads as brown/amber, not yellow — pure yellow only looks like itself at
+  much higher lightness than that tier allows, which is the real tension
+  here: a convincingly "sunny" yellow and a dark-enough-for-contrast yellow
+  pull in opposite directions. Tried holding the luminance tier fixed and
+  only shifting hue to ~50° first (`#a78c04`) — this kept every contrast
+  number identical but rendered as olive/khaki, not sun-yellow, so it
+  missed the actual request even though it satisfied the math. Settled on
+  `#d9a404` (H≈45°, S≈96%, L=0.413) instead, letting luminance rise to get
+  genuine warmth and brightness: contrast against white drops from 3.28:1
+  to 2.27:1 (no longer clearing the 3:1 non-text WCAG target the previous
+  palette pass hit), but contrast against every *other* bar color actually
+  improves (e.g. vs Melatonin 1.34:1 -> 1.94:1, vs Block light 2.00:1 ->
+  2.90:1), since Light is now the lightest, not a mid-tier color. This is
+  a deliberate trade of background-contrast for both genuine sun-yellow
+  hue and better separation from its neighbors, not an oversight — if
+  the white-background contrast matters more later, that is the number to
+  revisit. `--c-light2` moved the same direction, same hue/saturation, at
+  a correspondingly lighter tint: `#fbd150` (was `#e7a523`).
 - **In-flight sleep has no color of its own at all now — it's just
   Sleep.** It used to be a third, lighter blue (`--c-nap`) paired with
   Sleep's hue, which seemed like a reasonable "same activity, shorter
