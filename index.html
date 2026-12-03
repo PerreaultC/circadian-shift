@@ -271,7 +271,6 @@ textarea{
         </div>
         <div style="margin-top:18px"><label for="fLeave">When will you leave for the airport on the day you fly? <em>&mdash; hh:mm am, optional</em></label>
           <input type="text" id="fLeave" autocomplete="off" placeholder="blank = up 5 h before take-off"></div>
-        <p class="sub" style="margin-top:6px">The plan has you up an hour before you leave, and never asleep after that.</p>
       </div>
 
       <div class="actions">
@@ -1209,12 +1208,14 @@ function planRows(){
         if(s1<=s0) continue;
         const bar={kind,f0:(s0-r.a)/(r.b-r.a)*24,f1:(s1-r.a)/(r.b-r.a)*24};
         /* Flight is the one bar a reader doesn't already expect to wrap
-           past midnight the way an overnight sleep bar does, so mark
-           which edges were actually clipped (continues onto the next
-           row, or in from the previous one) \u2014 renderPlanImage draws a
-           small arrow there instead of a flat cut end, so one flight
-           crossing a day/zone boundary still reads as one flight. */
-        if(kind==="flight"){ bar.contL=e.start<r.a; bar.contR=e.end>r.b; }
+           past a row edge the way an overnight sleep bar does, so mark a
+           right edge that was clipped (continues onto the next row) \u2014
+           renderPlanImage draws a small arrow there instead of a flat cut
+           end. Only the right edge: a matching left-pointing arrow on the
+           next row, meant as "comes in from above," read as the flight
+           flying backwards (direct feedback); the stripe just starts flush
+           at that row's left edge instead. */
+        if(kind==="flight") bar.contR=e.end>r.b;
         bars.push(bar);
       }
     }
@@ -1347,8 +1348,6 @@ async function renderPlanImage(){
           const fcy=y+FLIGHTH/2;
           if(b.contR){ const x=gx(b.f1);
             g.beginPath(); g.moveTo(x,fcy-7); g.lineTo(x+8,fcy); g.lineTo(x,fcy+7); g.closePath(); g.fill(); }
-          if(b.contL){ const x=gx(b.f0);
-            g.beginPath(); g.moveTo(x,fcy-7); g.lineTo(x-8,fcy); g.lineTo(x,fcy+7); g.closePath(); g.fill(); }
           continue;
         }
         g.fillStyle=COL[b.kind==="light2"?"light":b.kind==="nap"?"sleep":b.kind]||"#999999";

@@ -379,15 +379,17 @@ them; several were arrived at by reversing an earlier choice.
   labelled e.g. "Sun 6". Fixed by keeping `labelA` as the original,
   unclamped midnight specifically for the label computation, separate
   from the `a`/`b` the bar-clipping logic actually uses.
-- **A continuation arrow at a row edge when a flight bar is still
-  mid-flight there.** `planRows` tags a flight bar's `contL`/`contR` when
-  its real start/end fell outside the row (clipped, i.e. still going),
-  and `renderPlanImage` draws a small triangle past that edge instead of
-  a flat cut end — a flat edge at the right side of a row reads as
-  "stopped here," and a flight stopping at every page's midnight isn't
-  what's happening. Only drawn for `flight`; every other bar kind already
-  reads fine wrapping past midnight the way an overnight sleep block
-  intuitively does, and arrows on all of them would be noise, not signal.
+- **A continuation arrow at a row's right edge when a flight bar is still
+  mid-flight there.** `planRows` tags a flight bar `contR` when its real
+  end fell past the row's end, and `renderPlanImage` draws a small
+  right-pointing triangle there instead of a flat cut end — a flat edge
+  reads as "stopped here." Right edge only: there used to be a matching
+  left-pointing triangle (`contL`) at the start of the next row, meant as
+  "comes in from above," but it read as the flight flying backwards
+  (confirmed on direct feedback); the continuing stripe now just starts
+  flush at that row's left edge. Only drawn for `flight`; every other bar
+  kind already reads fine wrapping past a row edge the way an overnight
+  sleep block intuitively does, and arrows on all of them would be noise.
 - **Rows run noon to noon now, not midnight to midnight.** A normal
   night's sleep (22:00-06:00, say) used to be split in half at the row
   boundary -- a sliver on the bed-night's row from bedtime to midnight, a
