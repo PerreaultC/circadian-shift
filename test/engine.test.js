@@ -131,3 +131,14 @@ test('melatonin is eastbound only', () => {
   assert.ok(dose(east) > 0, 'no melatonin flying east');
   assert.equal(dose(west), 0, 'melatonin scheduled flying west');
 });
+
+test('a "leave for the airport" time sets the morning: up an hour before, never asleep after', () => {
+  const legs = [leg('PHX','LAX','America/Phoenix','America/Los_Angeles','2026-12-04T08:15','2026-12-04T08:55'),
+                leg('LAX','HND','America/Los_Angeles','Asia/Tokyo','2026-12-04T10:05','2026-12-05T15:05')];
+  const p = mk('America/Phoenix', legs, { leave: '06:00' });
+  assert.ok(Math.abs(p.lead - 3.25) < 1e-9, 'lead ' + p.lead);
+  const up = p.departTs - p.lead * H;
+  const asleep = p.ev.filter(e => e.k === 'sleep' && !e.onPlane && e.start < p.departTs && e.end > up + 60000);
+  assert.equal(asleep.length, 0, 'still asleep after 05:00');
+  assert.equal(mk('America/Phoenix', legs).lead, 5, 'blank should keep the 5 h default');
+});

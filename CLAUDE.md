@@ -118,36 +118,39 @@ delays instead.
   advance-direction "Block light" slot is unaffected: that one *is* phase
   work, so it stays. `darkLead` (the lead time before bed that event
   spans) is advance-only now too.
-- **The landing night's jump is capped at 4 h, not asserted in full.**
-  Aiming straight at `landBed` used to mean that first post-arrival night
-  could claim the entire remaining total in one step — on PHX→NRT (total
-  8 h), three prep nights (3 h) were followed by a single night jumping
-  straight to 8, calling the trip "fully shifted" the day after landing.
-  Flagged directly: that is four times the 2 h/day delay rate this file
-  treats as the outer safety ceiling everywhere else, and isn't a believable
-  claim about the body's actual clock, only about the sleep schedule.
-  Fixed on explicit request — cap the jump, and recover the difference by
-  starting prep earlier instead, so more of the shift has genuinely
-  happened, a night at a time, by the night before departure. `LAND_JUMP_CAP`
-  (4 h) bounds the landing night's own step; `EXTRA_PREP_CAP` (2 nights)
-  bounds how far prep can reach back to make that cap achievable — "one or
-  two days earlier," not unbounded, since `prep` beyond the cited source's
-  3 nights is itself already a departure from the literature. The extra
-  days are only added when needed: `buildPlan` previews the landing
-  night's raw (uncapped) target before deciding `preDays` — that target is
-  invariant to `preDays` itself, since every extra prep night just pushes
-  the anchor a day earlier and the matching cycle lands on the same
-  calendar slot either way — then adds just enough nights (up to the cap)
-  to keep the jump at or under 4 h. A short trip whose landing jump is
-  already under 4 h (e.g. PHX→SYD, 2.33 h) gets no extra nights at all.
-  Only touches the `landBed` mechanism (westbound landing on a non-morning
-  arrival); the eastbound flight-sleep jump (`flightShift`) has the same
-  shape of problem but was explicitly left out of this change's scope, and
-  a route where the flight itself lands in the morning (`destMorning`
-  below) uses that mechanism instead and skips this one entirely. On
-  PHX→NRT this now reaches shift 1, 2, 3, 4 over four prep nights (`prep`
-  extended from 3 to 4), then 8 on the landing night — a 4 h jump, at the
-  cap, instead of 5.
+- **The landing night's jump is capped at `rate`, not asserted in full.**
+  Aiming straight at `landBed` used to let the first post-arrival night
+  claim the whole remaining total in one step — on PHX→NRT, 3 prep hours
+  then one night straight to 8, "fully shifted" the day after landing.
+  First capped at 4 h on request (`LAND_JUMP_CAP`), with up to 2 extra prep
+  nights (`EXTRA_PREP_CAP`) to make up the difference before departure.
+  Then lowered to `rate` (2 h/day for a delay, the same ceiling as every
+  other night) after checking the literature: the best single-day delay in
+  the lab is about 3 h, from one ~6.5 h, ideally timed bright-light
+  exposure (building on Khalsa et al. 2003, *J Physiol* 549:945–52), and
+  real westward travelers re-entrain about 1.5 h/day (92 min/day; CDC
+  rounds to 1.5). A 4 h step was the *sleep schedule* jumping, not the
+  body clock, and since each night's `shift` is what the day headers
+  report as where the clock stands, it made them say "fully shifted" a
+  day or two early. Extra prep nights are added only when needed:
+  `buildPlan` previews the landing night's raw target (invariant to
+  `preDays`, since each extra night just moves the anchor a day earlier)
+  and adds just enough, up to 2, to keep the jump within the cap.
+  PHX→NRT / PHX→LAX→HND now run 1, 2, 3, 4, 5 over five prep nights, 7 on
+  the landing night, 8 the night after; PHX→SYD needs no extra nights.
+  The cap applies to the *clock* (`shift`, and so `cbt` and every light and
+  dark window), not to the *sleep schedule*: from the landing night on,
+  bed and wake sit at the destination's own bedtime every night (`landI`,
+  recomputed per night via `localParts`/`zonedToTs` so a DST change doesn't
+  drift it). The long travel day's sleep drive makes that first local
+  bedtime doable even though the clock is still 1–3 h short of it —
+  requested directly: "it's ok to use sleep drive on day of flight to make
+  a larger jump, but it still has to be realistic overall." The Strategy
+  card says so (`plan.sleepLocal`): "You still sleep on Tokyo time from
+  your first night there … while your body clock catches up."
+  Only touches the `landBed` branch; the flight-sleep jump (`flightShift`,
+  used when a long leg lands in the morning) is still uncapped — e.g.
+  PHX→SYD's slept-through flight goes 3 → 5.33.
 - **A westbound flight slept end to end is still a delay day.** The
   post-wake "Block light" window and the pre-bedtime "Stay in the
   light"/"Bright light" windows are computed from two different anchors
@@ -175,10 +178,16 @@ delays instead.
   until it was caught and fixed — overshot the actual rule by 3 hours.
   The delay branch's own evening "Bright light" window (`nextBed-5.5h` to
   `nextBed-1.5h`) was already the right 4 h and needed no change.
-- **Departure morning is set by the flight.** `DEF_LEAD = 5` h before take-off
-  (time at the airport plus getting there and getting ready — not sleeping
-  that close to a flight is a practicality rule, not a phase-science one).
-  Guaranteed invariant: never asleep inside that window. If the user is up
+- **Departure morning is set by when you leave for the airport.** The Trip
+  page asks "When will you leave for the airport on the day you fly?"
+  (`cfg.leave`, optional); `buildPlan` puts you out of bed an hour before it
+  (`lead = depTs − leave + 1 h`, returned as `plan.lead`). Left blank, it
+  falls back to `DEF_LEAD = 5` h before take-off (airport time, getting
+  there, getting ready — a practicality rule, not a phase-science one).
+  Added because the fixed 5 h forced a 03:15 alarm for an 08:15 domestic
+  PHX→LAX hop the traveler was leaving home for at 06:00, which squeezed the
+  night before to 2 h. Guaranteed invariant: never asleep inside that
+  window (tested both with and without a leave time). If the user is up
   before CBTmin, light is blocked until CBTmin passes — switching the lights on
   at 02:00 is in the *delay* zone and undoes days of work.
 - **The 2 h "go to bed early" allowance for a forced-wake night applies to
@@ -255,26 +264,16 @@ them; several were arrived at by reversing an earlier choice.
   draws its own legend directly into the image (see "Solid color bars,
   not ASCII" below), so a second, separate legend for the same colors
   was explaining something already explained.
-- **Times and a heading, not a paragraph, per event — except the flight.**
+- **Times and a heading, not a paragraph, per event — the flight included.**
   The day-by-day list used to carry a description under every event
-  heading ("Get outside. Indoors, a 10,000 lux box."). Dropped from the
-  on-screen row for everything except `k==="flight"` — the heading plus
-  start/end times already say what to do for a light or sleep window, but
-  "PHX -> NRT" plus a time range doesn't say whether to sleep through it
-  or stay awake, which is the single most-needed instruction on the page.
-  Confirmed by real user confusion, not a guess: a 14h50m westbound leg
-  read as an unexplained gap in the schedule until the flight event's own
-  `e.d` (duration, timezone-switch reminder, stay-awake-or-you'll-sleep-
-  through-most-of-this) was surfaced on screen for that one kind. `e.d` is
-  still untouched in the data model for every kind and still the `.ics`
-  alarm body (`buildIcs`).
-  "Stay awake through this leg" was itself wrong on a long-haul leg that
-  also gets the in-flight sleep block below (8h+, not slept through):
-  the flight said stay awake while a sibling event said sleep for 4.5 h
-  in the middle of the same window, a direct contradiction confirmed by
-  a real user reading it that way. `napLeg` (set when that sleep block is
-  actually added) now picks "One sleep block is scheduled during this
-  leg; otherwise stay awake." instead, only for the leg that earns it.
+  heading ("Get outside. Indoors, a 10,000 lux box."), then under the
+  flight only, which once carried the page's most-needed instruction
+  (sleep through this leg, or stay awake). That instruction now lives in
+  its own entries ("Sleep", "In-flight sleep", "Stay awake"), so the flight
+  entry is just `"PHX → LAX (1h 40m)"` on one line with only its take-off
+  time — see "A flight entry is only its route and duration" below for
+  the history. `e.d` is still in the data model and the `.ics`
+  description (`buildIcs`); for a flight it is now empty.
 - **Every event that can cross a flight checks, and says so.** "Bright
   light" and "Block light" both call `overlapsFlight(start,end)` and add
   an "On board: ..." note when it's true; "Stay in the light" (`k:"light2"`,
@@ -302,8 +301,7 @@ them; several were arrived at by reversing an earlier choice.
   this one"` (a statement) to `"Bank sleep before this flight"` (what to
   actually do); `"Fully shifted"` (a status) to `"Fully shifted, hold
   this schedule"`, keeping the milestone and adding the instruction
-  rather than replacing one with the other, matching the comma-joined
-  shape `"In-flight sleep, then stay awake"` already used. Left alone:
+  rather than replacing one with the other. Left alone:
   `"Sleep"`, `"Block light"`, `"Stop caffeine"`, `"Keep the lights low"`,
   `"Stay in the light"` — already imperative verbs, nothing to fix. The
   flight heading itself (the route code) stays a label on purpose; the
@@ -313,7 +311,9 @@ them; several were arrived at by reversing an earlier choice.
   melatonin dose and timing dropdowns, a prep-days slider, an "earliest
   you'll wake" livability floor, and (most recently) an explicit home-time-zone
   field were all built and then removed. What survives: sleep hours, the
-  flights. Everything else is fixed in `FIXED` / `DEF_LEAD`, or, for home
+  flights, and (added back on request, because only the traveler knows it
+  and a wrong guess cost a night's sleep) an optional "leave for the
+  airport" time. Everything else is fixed in `FIXED` / `DEF_LEAD`, or, for home
   time zone, derived from the flights themselves. Explanatory prose that
   didn't earn its place either: the iOS install note, the medical
   disclaimer, the "starts 4 days before departure" filler, and the live
@@ -569,6 +569,84 @@ them; several were arrived at by reversing an earlier choice.
   bedtime anywhere from midnight to noon now files under the previous
   day, while a daytime bedtime (sleeping a flight, a settled consolidation
   night) is nowhere near that boundary and is unaffected.
+- **Every timestamp names its zone, on every day.** `renderPlan`'s list
+  used to show bare times except on an entry that itself crossed zones
+  (`cross`), which let the grayed-out second time read like a same-moment
+  zone conversion when it was only that entry's own end time — confirmed
+  confusing on direct feedback. First fixed for flight days only, then
+  extended to the whole plan on request: every start and end time now
+  carries its `tzAbbr` ("MST", "GMT+9"). `cross` still colors the times of
+  an entry that genuinely spans two zones. A "same time as the entry
+  above" note for overlapping entries was tried alongside and reverted as
+  clutter.
+- **Times are one range, in one color.** Each entry's time column reads
+  `07:00–11:00 MST`, not a start time with the end time on a second line in
+  a fainter gray (`.ev .t small`, now deleted) — that styling read as a
+  different kind of number rather than "until," confirmed on direct
+  feedback. The zone is named once when both ends share it; an entry that
+  genuinely spans two zones (`cross`) names both, `20:30 MST – 00:30 GMT+9`.
+  Point events and flights show a single time. The column widened from 92
+  to 118px to fit a range on one line; checked at 375px.
+- **The landing gets its own entry.** Since a flight shows only its
+  take-off, the final leg's arrival is a `k:"land"` point event, "Land at
+  HND," at the ticketed arrival time (exempt from half-hour rounding, like
+  the flight), in the destination zone — so the arrival day opens with when
+  you actually got there, requested directly. Final leg only: a
+  connection's landing sits minutes before the next take-off. Colored like
+  the flight (`COLOR.land`); not drawn in the picture, which already shows
+  the flight stripe ending there.
+- **Each day's header says how far the shift has got, in words.** The
+  right side of a day header used to read a bare "+4.0 h" / "baseline",
+  which didn't say four of what, or by when. It now reads "Shifted 4 of 8
+  h by tonight", "Shifted all 8 h by tonight" on the first day that
+  completes it, then "Fully shifted (8 h)", or "Not shifted yet" — the
+  largest `shift` among that day's events, which is where the clock stands
+  after that night's sleep. No +/− sign: direction never changes within a
+  trip and the Strategy card already states it. The header wraps
+  (`flex-wrap`, `.ds{margin-left:auto}`) so on a phone the longer text drops
+  to its own right-aligned line instead of squeezing the date in two.
+- **A flight entry is only its route and duration.** It used to carry a
+  paragraph: "Switch your watch to X time now" (first limited to the final
+  leg or a 3 h+ layover, after a 70-minute PHX→LAX connection said "switch
+  to Los Angeles" an hour before the next leg said "switch to Tokyo"; then
+  removed entirely as extraneous, on direct feedback), a default "Stay
+  awake through this leg" on every ordinary leg (no plan behind it — it
+  read as a circadian instruction because it was worded like the real
+  ones; removed), and pointers to the sleep-the-flight / in-flight-sleep
+  entries (redundant once each is its own entry). Now the heading is
+  `from → to (duration)` and nothing is shown under it. The landing time
+  is gone from the time column too: a flight shows only its take-off
+  (`renderPlan` treats `k==="flight"` like a point there), since the
+  duration is in the heading and the arrival timestamp wasn't something a
+  reader acted on. `napLeg` and the watch-switch/`realLayover` logic were
+  deleted with the text they fed.
+- **The nap entry says only "sleep now," not "then wake up and do X."** It
+  used to say the same "awake after this" instruction three times over for
+  one transition: the heading (`"In-flight sleep, then stay awake"`), the
+  nap's own `note` (`"Awake after this — shade up, walk the aisle."`), and
+  the very next entry in the list (`"Stay in the light"` or whichever light
+  event follows, which already carries its own on-board note, e.g. "shade
+  up, screens bright"). Flagged directly as redundant, twice over. Fixed by
+  dropping it from both the heading (now just `"In-flight sleep"`) and the
+  nap's `note` (now `null`) — the following entry is where "what to do once
+  you're awake" already belongs, and is the only place it says it now.
+- **Staying awake before the nap is its own timed entry.** It used to live
+  only as a clause in the `napLeg` flight's own text ("Stay awake before
+  and after one sleep block..."), which buried a five-hour, load-bearing
+  instruction in a note timestamped at take-off. Flagged directly: "if
+  staying awake in first part of flight is important, then it should have
+  its own entry." It is important: nodding off early spends the sleep
+  pressure the nap depends on. One `k:"awake"` entry now runs from
+  `bigLeg.depTs` to `nStart`, gated at 30 min. Only *before* the nap: an
+  after-nap one was added too and removed on direct feedback, since the
+  light entry that follows the nap already covers that stretch. Two
+  placement details, both caught on the same feedback ("you added it at
+  the wrong place"): its start is exempt from half-hour rounding (it is
+  the ticketed take-off, like the flight itself; rounded, 11:05 became
+  11:00 and it sorted *above* the flight, reading as "stay awake at the
+  gate"), and `ev.sort` breaks start-time ties with the flight first. No
+  color of its own (falls back to `--c-free` gray) and absent from
+  `planRows`' kind list, so the picture is unchanged.
 - **Hand-typed dates.** Native `datetime-local` / `time` pickers were removed
   as fiddly. Fields are plain text with forgiving parsers (`parseTime`,
   `parseWhen`) and canonical reformatting on blur.

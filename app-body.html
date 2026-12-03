@@ -125,21 +125,20 @@ textarea{
 }
 /* plan */
 .dayhead{
-  display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 10px;
   padding:22px 0 7px;border-bottom:1px solid var(--rule);margin-bottom:2px;
 }
 .dayhead .dl{font-size:16px;font-weight:600}
 .dayhead .dl small{font-weight:400;color:var(--faint);font-size:13.5px;margin-left:8px}
-.dayhead .ds{font-size:13.5px;color:var(--faint);white-space:nowrap;font-variant-numeric:tabular-nums}
+.dayhead .ds{font-size:13.5px;color:var(--faint);white-space:nowrap;font-variant-numeric:tabular-nums;margin-left:auto}
 .dayhead.today .dl::before{content:"\203a ";color:var(--text)}
 
 .ev{
-  display:grid;grid-template-columns:92px 2px 1fr;gap:12px;align-items:stretch;
+  display:grid;grid-template-columns:118px 2px 1fr;gap:12px;align-items:stretch;
   padding:8px 0;border-top:1px solid var(--rule-soft);
 }
 .ev:first-of-type{border-top:0}
 .ev .t{font-size:13.5px;color:var(--dim);font-variant-numeric:tabular-nums;padding-top:1px;line-height:1.4}
-.ev .t small{display:block;color:var(--faint);font-size:13px}
 .ev .t u{font-style:normal;text-decoration:none;font-size:11px;color:var(--faint)}
 .ev .rail{background:var(--evc,var(--c-free))}
 .ev .b{min-width:0}
@@ -249,6 +248,9 @@ textarea{
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           <button id="addLeg" class="ghost">+ Add connecting flight</button>
         </div>
+        <div style="margin-top:18px"><label for="fLeave">When will you leave for the airport on the day you fly? <em>&mdash; hh:mm am, optional</em></label>
+          <input type="text" id="fLeave" autocomplete="off" placeholder="blank = up 5 h before take-off"></div>
+        <p class="sub" style="margin-top:6px">The plan has you up an hour before you leave, and never asleep after that.</p>
       </div>
 
       <div class="actions">
@@ -513,14 +515,21 @@ function buildPlan(c){
      time, by the night before departure, and less is left to a single
      implausible overnight leap.
      LAND_JUMP_CAP is the size of jump this file is willing to assert in
-     one night. EXTRA_PREP_CAP is how many nights beyond the cited-source
+     one night: `rate` (2 h/day for a delay), the same ceiling as every
+     other night. It was 4 h at first; lowered once it was checked against
+     the literature -- the best single-day delay in the lab is about 3 h
+     (one ~6.5 h bright-light exposure, ideally timed), and real westward
+     travelers re-entrain about 1.5 h/day. Each night's `shift` is what the
+     day headers report as where the body clock stands, so a step bigger
+     than the clock can make would have them claim "fully shifted" a day
+     or two early. EXTRA_PREP_CAP is how many nights beyond the cited-source
      3 it can reach for to make that cap achievable -- "one or two days
      earlier," not unbounded, since prepDays is itself already a departure
      from Burgess's 3-day example and should not grow without limit. Only
      evaluated for delay trips that will actually use landBed: a westbound
      trip landing in the morning sleeps the flight instead (flightIdx,
      below) and never reaches this branch, so it is left alone. */
-  const LAND_JUMP_CAP=4, EXTRA_PREP_CAP=2;
+  const LAND_JUMP_CAP=rate, EXTRA_PREP_CAP=2;
   if(dir==="delay"&&preDays&&landBed){
     const destMorning=legs.some(l=>{
       if(l.arrTs-l.depTs<5*HOUR) return false;
@@ -592,7 +601,7 @@ function buildPlan(c){
 
   /* --- lay out the cycles before writing any events, so each day knows
      the bedtime it is heading towards --- */
-  const cyc=[]; let prev=0, landed=false;
+  const cyc=[]; let prev=0, landed=false, landI=-1;
   for(let i=-1;i<=N;i++){
     let shift,bed,wake,cbt,onPlane=false;
     if(i===flightIdx){
@@ -602,18 +611,29 @@ function buildPlan(c){
       if(i<0) shift=0;
       else if(U(i)<departTs) shift=Math.min(prepCum(i+1),maxPre,total);
       else if(dir==="delay"&&landBed&&!landed){
-        /* Capped at prev+LAND_JUMP_CAP, not asserted in full \u2014 see the
-           comment above where preDays is extended for this same reason.
-           Whatever this leaves short of landBed's own target is picked up
-           by the ordinary rate-limited nights that follow (the plain
-           shift=prev+rate branch below), same as any other remaining gap. */
+        /* The CLOCK is capped at prev+LAND_JUMP_CAP (see where preDays is
+           extended, above); whatever that leaves short is picked up by the
+           rate-limited nights that follow. The SLEEP SCHEDULE is not: it
+           goes straight to the destination's own bedtime (set just below),
+           which the sleep drive built up over a long travel day makes
+           doable even though the clock hasn't caught up. */
         shift=Math.min((landBed+sleepMin*MIN-3*HOUR-U(i))/HOUR,prev+LAND_JUMP_CAP);
-        landed=true;
+        landed=true; landI=i;
       }
       else shift=Math.min(prev+rate,total);
       shift=Math.max(Math.min(shift,total),prev);
       cbt=U(i)+sgn*shift*HOUR;
       wake=cbt+3*HOUR; bed=wake-sleepMin*MIN;
+      /* From the landing night on, sleep stays on local time every night
+         rather than following the lagging clock \u2014 you live on local time
+         once you're there, and going back to an earlier bedtime after the
+         first night would undo the very step the sleep drive bought. `cbt`
+         above stays the clock's own, so every light and dark window after
+         landing is still timed to where the clock actually is. */
+      if(landI>=0){
+        const q=localParts(destTz,landBed+(i-landI)*DAY);
+        bed=zonedToTs(destTz,q.y,q.mo,q.d,bh,bm); wake=bed+sleepMin*MIN;
+      }
     }
     if(i>=0) prev=shift;
     cyc.push({i,shift,bed,wake,cbt,onPlane});
@@ -626,7 +646,18 @@ function buildPlan(c){
      says. Move that night's sleep forward to protect it \u2014 but do NOT claim the
      extra hours as shift: being awake early only advances the clock if the
      light lands after your low point, which it does not at 02:00. */
-  const forcedWake=departTs-(c.lead||4)*HOUR;
+  /* How long before take-off you're out of bed. From the Trip page's
+     "leave for the airport" time when given (up an hour before it) \u2014 a
+     fixed 5 h guess forced a 03:15 alarm for an 08:15 domestic hop the
+     traveller was leaving home for at 06:00, and squeezed the night
+     before to 2 h. Blank falls back to the old default. */
+  let lead=c.lead||DEF_LEAD;
+  if(c.leave){
+    const [lh,lm]=c.leave.split(":").map(Number), dp=localParts(homeTz,departTs);
+    const leaveTs=zonedToTs(homeTz,dp.y,dp.mo,dp.d,lh,lm);
+    if(leaveTs<departTs) lead=(departTs-leaveTs)/HOUR+1;
+  }
+  const forcedWake=departTs-lead*HOUR;
   for(const C of cyc){
     if(C.i<0||C.onPlane||C.bed>=departTs||C.wake<=forcedWake) continue;
     /* This 2 h allowance used to be advance-only, on the theory that
@@ -668,7 +699,7 @@ function buildPlan(c){
     const darkLead=2*HOUR;   // advance only now; see the dark-event add() below
 
     if(i>=0&&C.skip){
-      add({k:"done",start:departTs-(c.lead||DEF_LEAD)*HOUR,end:departTs-(c.lead||DEF_LEAD)*HOUR+15*MIN,
+      add({k:"done",start:forcedWake,end:forcedWake+15*MIN,
         cbt,shift,i,point:true,
         h:"Bank sleep before this flight",
         d:"The flight leaves too early to sleep first. Bank sleep the night before and take it on board instead.",note:null});
@@ -777,7 +808,6 @@ function buildPlan(c){
     if(quiet) break;
   }
 
-  let napLeg=null;
   if(flightIdx<0&&bigLeg&&bigLeg.arrTs-bigLeg.depTs>=8*HOUR){
     /* 4.5 h, not 2.5: calibration.md's own raw reading for this westbound
        in-flight rest block is "NAP 20:00-00:30 -- over the body's night,
@@ -787,29 +817,50 @@ function buildPlan(c){
     const nStart=bigLeg.depTs+0.42*dur;
     const nEnd=Math.min(nStart+4.5*HOUR,bigLeg.arrTs-3*HOUR);
     if(nEnd>nStart+HOUR){
-      napLeg=bigLeg;
       ev.push({k:"nap",start:nStart,end:nEnd,point:false,
-        h:"In-flight sleep, then stay awake",
+        h:"In-flight sleep",
         d:"One sleep block, over your body's night. Set an alarm.",
-        note:"Awake after this \u2014 shade up, walk the aisle."});
+        note:null});
+      /* Staying awake either side of the nap is not filler \u2014 it is what
+         makes a single consolidated sleep block possible at all: nodding
+         off early spends the sleep pressure the nap depends on, and
+         dozing after it splits one block into two shallower ones (see
+         the sleep-architecture discussion this came out of). That earns
+         its own timed entry, not a side clause inside the flight's own
+         text \u2014 confirmed directly: "if staying awake ... is important,
+         then it should have its own entry." Only the stretch before the
+         nap: the stretch after it is already the next light entry's job.
+         Starts at take-off (never rounded, see below) and sorts after the
+         flight, so it reads as the first thing to do on board, not at the
+         gate. Gated at 30 min so a nap placed close to boarding doesn't add
+         a near-zero-length entry. */
+      if(nStart>bigLeg.depTs+30*MIN) ev.push({k:"awake",start:bigLeg.depTs,end:nStart,point:false,
+        h:"Stay awake",
+        d:"Protects the sleep pressure the nap below depends on.",
+        note:null});
     }
   }
 
+  /* A flight entry is just the route and its duration, on one line. It
+     used to carry a paragraph under it: "Switch your watch to X time now"
+     (removed as extraneous, on direct feedback), "Stay awake through this
+     leg" (no plan behind it; removed), and pointers to the in-flight sleep
+     or sleep-the-flight entries (each of which is already its own entry).
+     Everything a flight entry needs to say is now said by the entries
+     around it. */
   for(const l of legs){
-    const sleptThrough=l===bigLeg&&flightIdx>=0;
-    /* Three cases, not two \u2014 a leg long enough for the in-flight sleep
-       block above still isn't "slept through" (flightIdx<0 there too), so
-       without this it claimed "stay awake" on the very leg that also
-       carries a 4.5 h sleep event, reading as a direct contradiction. */
-    const awakeNote=l===napLeg?" Stay awake before and after one sleep block around the middle of the flight (see below).":
-      " Stay awake through this leg.";
     ev.push({k:"flight",start:l.depTs,end:l.arrTs,
-      h:l.from+" \u2192 "+l.to,
-      d:hm(l.arrTs-l.depTs)+". Switch your watch to "+shortPlace(l.toTz)+" time now."+
-        (sleptThrough?" You'll sleep through most of this.":awakeNote),
-      note:null,leg:l});
+      h:l.from+" \u2192 "+l.to+" ("+hm(l.arrTs-l.depTs)+")",
+      d:"",note:null,leg:l});
   }
-  ev.sort((a,b)=>a.start-b.start||((a.point?1:0)-(b.point?1:0)));
+  /* The flight entry only shows its take-off, so the landing gets its own
+     marker, on the day (and in the zone) it happens \u2014 otherwise the
+     arrival day starts with no sign of when you actually got there. Final
+     leg only: a connection's landing is minutes before the next take-off. */
+  const LN=legs[legs.length-1];
+  ev.push({k:"land",start:LN.arrTs,end:LN.arrTs+15*MIN,point:true,
+    h:"Land at "+LN.to,d:"",note:null});
+  ev.sort((a,b)=>a.start-b.start||((a.k==="flight"?0:1)-(b.k==="flight"?0:1))||((a.point?1:0)-(b.point?1:0)));
 
   /* Practical, not precise to the minute: every recommendation rounds to
      the nearest half hour \u2014 a phase response curve has no minute-level
@@ -824,9 +875,9 @@ function buildPlan(c){
   for(const e of ev){
     e.tz=zoneAt(e.start);
     e.endTz=(e.end-e.start<=4*HOUR)?e.tz:zoneAt(e.end);
-    if(e.k!=="flight"){
+    if(e.k!=="flight"&&e.k!=="land"){
       const pointDur=e.end-e.start;
-      e.start=roundNear(e.start);
+      if(e.k!=="awake") e.start=roundNear(e.start);   // awake starts at take-off, a ticketed time
       if(e.point) e.end=e.start+pointDur;
       else if(e.k==="sleep"){
         const en=roundNear(e.end);
@@ -838,14 +889,14 @@ function buildPlan(c){
   }
 
   return {ev,legs,departTs,arriveTs,homeTz,destTz,dir,total,rate,longWay,raw,mapDiff,wrapped,
-          maxPre,preDays,flightIdx,flightShift,nShift:preDays+post,switchTs,
-          cbt0:U0,sleepMin,planStart,prep:preDays};
+          maxPre,preDays,flightIdx,flightShift,nShift:preDays+post,switchTs,sleepLocal:landI>=0,
+          cbt0:U0,sleepMin,planStart,prep:preDays,lead};
 }
 
 /* ============================================================
    4. EVENT COLORS
    ============================================================ */
-const COLOR={sleep:"--c-sleep",nap:"--c-sleep",dark:"--c-dark",light:"--c-light",light2:"--c-light2",
+const COLOR={land:"--c-flight",sleep:"--c-sleep",nap:"--c-sleep",dark:"--c-dark",light:"--c-light",light2:"--c-light2",
              mel:"--c-mel",caf:"--c-caf",flight:"--c-flight",done:"--c-light"};
 
 /* ============================================================
@@ -854,7 +905,7 @@ const COLOR={sleep:"--c-sleep",nap:"--c-sleep",dark:"--c-dark",light:"--c-light"
 const DEF_LEAD=5;   // out of bed this many hours before take-off: time at
                      // the airport plus getting there and getting ready
 const FIXED={prep:3,pace:"aggressive",mel:true,longWay:true,caf:true,lead:DEF_LEAD};
-const EMPTY=Object.assign({bed:"22:00",wake:"06:00",lead:DEF_LEAD,
+const EMPTY=Object.assign({bed:"22:00",wake:"06:00",leave:"",lead:DEF_LEAD,
   legs:[{from:"",to:"",fromTz:"",toTz:"",dep:"",arr:""}]},FIXED);
 let cfg=null, plan=null;
 
@@ -886,6 +937,8 @@ function strategyHtml(){
   if(plan.flightIdx>=0&&done-plan.maxPre>0.05) bits.push(r1(done-plan.maxPre)+" h more happens on the flight itself.");
   if(remainder>0.05) bits.push("The remaining "+r1(remainder)+" h happens over "+postNights+
     " night"+(postNights===1?"":"s")+" after you land.");
+  if(plan.sleepLocal&&remainder>0.05) bits.push("You still sleep on "+shortPlace(plan.destTz)+
+    " time from your first night there \u2014 the long travel day makes that possible \u2014 while your body clock catches up.");
   if(plan.wrapped) bits.push(shortPlace(plan.destTz)+" is "+r1(Math.abs(plan.mapDiff))+" h "+
     (plan.mapDiff>0?"ahead":"behind")+", but the short way for your clock is "+
     (plan.dir==="advance"?"forward":"back")+".");
@@ -918,6 +971,7 @@ function renderPlan(){
     if(!groups.has(k)) groups.set(k,[]);
     groups.get(k).push(e);
   }
+  let prevFull=false;
   for(const [k,evs] of groups){
     const first=evs[0];
     const g=document.createElement("div");
@@ -939,10 +993,18 @@ function renderPlan(){
     }
     /* A day spans two cycles \u2014 its morning belongs to the night just ended,
        its evening to the night ahead. Label it with where the clock stands
-       by the end of the day. */
+       by the end of the day, in words: a bare "+4.0 h" didn't say +4 of
+       what, or by when (direct feedback). Direction is the same every day
+       of a trip and the Strategy card already states it, so no sign. */
     const shifts=evs.filter(e=>e.shift!=null).map(e=>e.shift);
-    const shTxt=!shifts.length?"":(Math.max(...shifts)<0.05?"baseline"
-      :(plan.dir==="advance"?"\u2212":"+")+r1(Math.max(...shifts)).toFixed(1)+" h");
+    const hrs=x=>String(r1(x));
+    const top=shifts.length?Math.max(...shifts):0;
+    const full=top>=plan.total-0.01;
+    const shTxt=!shifts.length?"":top<0.05?"Not shifted yet"
+      :full&&prevFull?"Fully shifted ("+hrs(plan.total)+" h)"
+      :full?"Shifted all "+hrs(plan.total)+" h by tonight"
+      :"Shifted "+hrs(top)+" of "+hrs(plan.total)+" h by tonight";
+    if(shifts.length) prevFull=full;
     g.innerHTML='<div class="dayhead'+(isToday?" today":"")+'"><span class="dl">'+
       fmtDay(first.tz,first.start)+"<small>"+(isToday?"Today &middot; ":"")+lbl+"</small></span>"+
       '<span class="ds">'+shTxt+"</span></div>";
@@ -954,18 +1016,23 @@ function renderPlan(){
       const d=document.createElement("div");
       d.className="ev"+(past?" past":"")+(live?" live":"")+(cross?" cross":"");
       d.style.setProperty("--evc","var("+(COLOR[e.k]||"--c-free")+")");
-      const z=(tz,ts)=>cross?' <u>'+tzAbbr(tz,ts)+"</u>":"";
-      const t=e.point?fmtTime(e.tz,e.start)
-             :fmtTime(e.tz,e.start)+z(e.tz,e.start)+
-              "<small>"+fmtTime(e.endTz,e.end)+z(e.endTz,e.end)+"</small>";
-      /* e.d still feeds the calendar export (buildIcs) \u2014 dropped from this
-         on-screen row for every other kind, which reads fine off the heading
-         and times alone. The flight is the one exception: "PHX -> NRT" plus
-         a time range doesn't say whether to sleep through it or stay awake,
-         and that's the single most-needed instruction on the page. */
+      /* Every timestamp names its zone, on every day: a plan that starts
+         in one zone and ends in another is ambiguous anywhere a reader
+         can't tell which clock a bare "07:00" is on (direct feedback). */
+      const z=(tz,ts)=>' <u>'+tzAbbr(tz,ts)+"</u>";
+      /* One range, start\u2013end, both in the same color: the end time used
+         to sit on its own line in a fainter gray, which read as a different
+         kind of number (a zone conversion) rather than "until" (direct
+         feedback). The zone is named once when both ends share it. A
+         flight shows only its take-off: the duration is in its heading and
+         the landing has its own "Land at" entry. */
+      const t=(e.point||e.k==="flight")?fmtTime(e.tz,e.start)+z(e.tz,e.start)
+             :cross?fmtTime(e.tz,e.start)+z(e.tz,e.start)+" \u2013 "+fmtTime(e.endTz,e.end)+z(e.endTz,e.end)
+             :fmtTime(e.tz,e.start)+"\u2013"+fmtTime(e.endTz,e.end)+z(e.endTz,e.end);
+      /* e.d still feeds the calendar export (buildIcs) but is not shown
+         here: every row reads off its heading and times alone. */
       d.innerHTML='<div class="t">'+t+'</div><div class="rail"></div><div class="b">'+
         '<div class="h">'+e.h+'</div>'+
-        (e.k==="flight"?'<div class="note">'+e.d+"</div>":"")+
         (e.note?'<div class="note">'+e.note+"</div>":"")+"</div>";
       g.appendChild(d);
     }
@@ -1487,10 +1554,12 @@ function refreshValidity(){
 
 function formFromCfg(){
   $("#fBed").value=showTime(cfg.bed); $("#fWake").value=showTime(cfg.wake);
+  $("#fLeave").value=showTime(cfg.leave||"");
   renderLegs(); refreshValidity();
 }
 function cfgFromForm(){
   cfg.bed=parseTime($("#fBed").value)||""; cfg.wake=parseTime($("#fWake").value)||"";
+  cfg.leave=parseTime($("#fLeave").value)||"";
   cfg.caf=true;
   Object.assign(cfg,FIXED);
   readLegs();
@@ -1519,6 +1588,7 @@ function go(p){
 $$("nav button").forEach(b=>b.addEventListener("click",()=>go(b.dataset.p)));
 $("#fBed").addEventListener("input",refreshValidity);
 $("#fWake").addEventListener("input",refreshValidity);
+$("#fLeave").addEventListener("blur",()=>{ const t=parseTime($("#fLeave").value); if(t) $("#fLeave").value=showTime(t); });
 $("#addLeg").addEventListener("click",()=>{
   const last=cfg.legs[cfg.legs.length-1]||{};
   cfg.legs.push({from:last.to||"",to:"",fromTz:last.toTz||"",toTz:"",dep:"",arr:""});
@@ -1531,6 +1601,10 @@ $("#build").addEventListener("click",()=>{
     const bad=[];
     if(!parseTime($("#fBed").value)) bad.push('Bedtime: could not read "'+$("#fBed").value+'". Use hh:mm pm.');
     if(!parseTime($("#fWake").value)) bad.push('Wake: could not read "'+$("#fWake").value+'". Use hh:mm am.');
+    const lv=($("#fLeave").value||"").trim();
+    if(lv&&!parseTime(lv)) bad.push('Leave for the airport: could not read "'+lv+'". Use hh:mm am.');
+    else if(cfg.leave&&cfg.legs[0]&&cfg.legs[0].dep&&cfg.leave>=cfg.legs[0].dep.slice(11,16))
+      bad.push("Leave for the airport: that is after your first take-off ("+showTime(cfg.legs[0].dep.slice(11,16))+").");
     if(!bad.length) bad.push.apply(bad,tripIssues());
     m.hidden=!bad.length;
     if(bad.length){ m.textContent=bad.join("   "); return; }
